@@ -1,0 +1,52 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Lance la galerie en local sur un dossier de photos :
+ *
+ *   php bin/stereo3d-gallery /chemin/vers/photos [--host=127.0.0.1] [--port=8080] [--title="Ma galerie"]
+ */
+$host = '127.0.0.1';
+$port = '8080';
+$title = 'Galerie stéréo 3D';
+$dir = null;
+
+foreach (array_slice($argv, 1) as $arg) {
+    if ($arg === '-h' || $arg === '--help') {
+        fwrite(STDOUT, "Usage : stereo3d-gallery DOSSIER [--host=HÔTE] [--port=PORT] [--title=TITRE]\n");
+        exit(0);
+    }
+    if (preg_match('/^--(host|port|title)=(.*)$/', $arg, $m)) {
+        ${$m[1]} = $m[2];
+    } elseif ($arg !== '' && $arg[0] !== '-' && $dir === null) {
+        $dir = $arg;
+    } else {
+        fwrite(STDERR, "Argument inconnu : $arg\n");
+        exit(2);
+    }
+}
+$dir ??= getcwd();
+$real = realpath($dir);
+if ($real === false || !is_dir($real)) {
+    fwrite(STDERR, "Dossier introuvable : $dir\n");
+    exit(2);
+}
+if (!ctype_digit($port) || (int) $port < 1 || (int) $port > 65535) {
+    fwrite(STDERR, "Port invalide : $port\n");
+    exit(2);
+}
+
+putenv('STEREO3D_ROOT=' . $real);
+putenv('STEREO3D_TITLE=' . $title);
+$command = sprintf(
+    '%s -S %s -t %s %s',
+    escapeshellarg(PHP_BINARY),
+    escapeshellarg("$host:$port"),
+    escapeshellarg($real),
+    escapeshellarg(__DIR__ . '/router.php')
+);
+fwrite(STDOUT, "Galerie sur http://$host:$port/  (Ctrl+C pour arrêter)\n");
+passthru($command, $status);
+exit($status);
