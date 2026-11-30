@@ -1,0 +1,22 @@
+{
+    "name": "flavi1/php-stereo3d-gallery",
+    "description": "Galerie de photos stéréoscopiques (2D, SBS, TAB, anaglyphes) avec visionneuse SVG accessible.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.1",
+        "ext-json": "*"
+    },
+    "suggest": {
+        "ext-gd": "Nécessaire pour générer les vignettes (sinon les photos d'origine sont servies)."
+    },
+    "autoload": {
+        "psr-4": {
+            "Stereo3DGallery\\": "src/"
+        }
+    },
+    "bin": ["bin/stereo3d-gallery"],
+    "scripts": {
+        "test": "php tests/run.php"
+    }
+}
