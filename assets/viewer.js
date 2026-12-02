@@ -389,7 +389,7 @@
                 v.setAttribute('src', url);
                 v.load();
             }
-            v.muted = v !== videoState.master;
+            v.muted = tracks.length > 0 || v !== videoState.master; // avec une playlist, les vidéos sont muettes
         });
         shown.forEach(function (v) { // une vidéo qui apparaît (changement de mode) reprend à l'instant courant
             if (v !== previous && Math.abs(v.currentTime - videoState.time) > 0.15) { seekWhenReady(v, videoState.time); }
@@ -593,7 +593,7 @@
 
     function syncMusic() {
         if (!tracks.length) { return; }
-        var wanted = state.playing && !muted && isOpen() && !videoState.playing;
+        var wanted = (state.playing || videoState.playing) && !muted && isOpen(); // la musique continue pendant une vidéo (muette)
         if (!audio) {
             audio = new Audio();
             audio.preload = 'none';

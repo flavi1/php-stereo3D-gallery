@@ -7,11 +7,6 @@ namespace Stereo3DGallery;
 /** Une photo du dossier courant. */
 final class Photo
 {
-    private const MONTHS = [
-        1 => 'janvier', 2 => 'février', 3 => 'mars', 4 => 'avril', 5 => 'mai', 6 => 'juin',
-        7 => 'juillet', 8 => 'août', 9 => 'septembre', 10 => 'octobre', 11 => 'novembre', 12 => 'décembre',
-    ];
-
     public function __construct(
         public readonly string $name,
         public readonly string $path,     // relatif à la racine, séparé par « / »
@@ -31,16 +26,20 @@ final class Photo
     }
 
     /** Date lue dans « AAAA/MM/JJ/HH_MM_SS[_n].ext » (arborescence produite par dcim-import). */
-    public function takenAt(): ?string
+    /** @param ?array<string, string> $t */
+    public function takenAt(?array $t = null): ?string
     {
         if (!preg_match('#(?:^|/)(\d{4})/(\d{2})/(\d{2})/(\d{2})_(\d{2})_(\d{2})(?:_\d+)?\.#', $this->path, $m)) {
             return null;
         }
-        $month = (int) $m[2];
-        if (!isset(self::MONTHS[$month]) || (int) $m[3] < 1 || (int) $m[3] > 31) {
+        if (!checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
             return null;
         }
-        return sprintf('%d %s %s à %s:%s:%s', (int) $m[3], self::MONTHS[$month], $m[1], $m[4], $m[5], $m[6]);
+        $t ??= Messages::for('fr');
+        return Messages::fill($t['fmt_datetime'], [
+            'date' => Messages::dateText($t, (int) $m[1], (int) $m[2], (int) $m[3]),
+            'time' => "$m[4]:$m[5]:$m[6]",
+        ]);
     }
 
     /** « AAAA-MM-JJ » lu dans le chemin, ou null (arborescence produite par dcim-import). */
@@ -53,17 +52,22 @@ final class Photo
     }
 
     /** Titre court : la date si on la connaît, sinon le nom du fichier. */
-    public function title(): string
+    public function title(?array $t = null): string
     {
-        return $this->takenAt() ?? $this->name;
+        return $this->takenAt($t) ?? $this->name;
     }
 
     /** Texte alternatif : type de photo + titre. */
-    public function alt(): string
+    public function alt(?array $t = null): string
     {
-        $noun = $this->isVideo() ? 'Vidéo' : 'Photo';
-        $kind = $this->layout->isStereo() ? $noun . ' ' . $this->layout->label() : $noun . ' 2D';
-        $date = $this->takenAt();
-        return $date !== null ? "$kind du $date" : "$kind : {$this->name}";
+        $t ??= Messages::for('fr');
+        $noun = $t[$this->isVideo() ? 'noun_video' : 'noun_photo'];
+        $kind = $this->layout->isStereo()
+            ? Messages::fill($t['kind_3d'], ['noun' => $noun, 'layout' => $t['layout_' . $this->layout->value]])
+            : Messages::fill($t['kind_2d'], ['noun' => $noun]);
+        $date = $this->takenAt($t);
+        return $date !== null
+            ? Messages::fill($t['alt_dated'], ['kind' => $kind, 'date' => $date])
+            : Messages::fill($t['alt_undated'], ['kind' => $kind, 'name' => $this->name]);
     }
 }

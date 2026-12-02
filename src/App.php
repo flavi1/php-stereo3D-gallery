@@ -26,6 +26,7 @@ final class App
         'stereo-layout.js' => 'application/javascript; charset=utf-8',
         'viewer.css' => 'text/css; charset=utf-8',
         'selection.js' => 'application/javascript; charset=utf-8',
+        'lang.js' => 'application/javascript; charset=utf-8',
         'favicon.svg' => 'image/svg+xml',
     ];
 
@@ -89,7 +90,7 @@ final class App
             return self::thumbnail($gallery, (string) $get['thumb'], $get, $server, $options);
         }
         if (isset($get['login'])) {
-            return self::loginPage($options, $server);
+            return self::loginPage($options, $server, false, $get);
         }
         return self::page($gallery, $get, $server, $options);
     }
@@ -207,7 +208,8 @@ final class App
             $skip[] = $cacheReal;
         }
         $gallery->useMedia(new Media(self::cacheDir($gallery->root(), $options)));
-        $t = Messages::fr();
+        $lang = Messages::negotiate($get, $server);
+        $t = Messages::for($lang);
         $isEditor = self::isEditor($options);
         $share = (bool) ($options['share'] ?? true);
         $store = self::store($gallery, $options);
@@ -273,7 +275,7 @@ final class App
                 foreach ($gallery->days($lo, $hi, $skip) as $day) {
                     $included = !$explicit || isset($chosen[$day['date']]);
                     $days[] = [
-                        'date' => $day['date'], 'label' => (string) Messages::longDate($day['date']),
+                        'date' => $day['date'], 'label' => (string) Messages::longDate($day['date'], $t),
                         'count' => $day['count'], 'included' => $included,
                     ];
                     if (!$included) {
@@ -286,7 +288,7 @@ final class App
                     $dayPhotos = $gallery->dayPhotos($day['date'], $skip);
                     $total += count($dayPhotos);
                     $list = array_merge($list, $dayPhotos);
-                    $sections[] = ['heading' => (string) Messages::longDate($day['date']), 'date' => $day['date'], 'photos' => $dayPhotos];
+                    $sections[] = ['heading' => (string) Messages::longDate($day['date'], $t), 'date' => $day['date'], 'photos' => $dayPhotos];
                 }
                 if ($days === []) {
                     $notice = $t['range_none'];
@@ -333,8 +335,8 @@ final class App
                 'duration' => (int) round($photo->duration),
                 'w' => $photo->width,
                 'h' => $photo->height,
-                'title' => $photo->title(),
-                'alt' => $photo->alt(),
+                'title' => $photo->title($t),
+                'alt' => $photo->alt($t),
             ];
         }
         $sectionsView = [];
@@ -355,7 +357,7 @@ final class App
                 $crumbs[] = ['name' => $segment, 'path' => $acc];
             }
         }
-        $title = (string) ($options['title'] ?? 'Galerie stéréo 3D');
+        $title = (string) ($options['title'] ?? $t['site_title']);
         $js = [];
         foreach ($t as $key => $value) {
             if (str_starts_with($key, 'js.')) {
@@ -396,6 +398,9 @@ final class App
             'editorAuth' => $editorAuth,
             'canWrite' => $isEditor && $store->writable(),
             'modes' => Messages::modes(),
+            'lang' => $lang,
+            'languages' => Messages::LANGUAGES,
+            'langFields' => self::hiddenFields($get),
             'data' => [
                 'photos' => $photos, 'i18n' => $js, 'modeLabels' => $modeLabels,
                 'editor' => $isEditor, 'share' => $share, 'canWrite' => $isEditor && $store->writable(),
@@ -409,9 +414,40 @@ final class App
         ];
         return new Response(
             200,
-            ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-cache'] + self::securityHeaders(true, Music::origins($options)),
+            ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-cache'] + self::languageHeaders($get, $lang)
+                + self::securityHeaders(true, Music::origins($options)),
             self::render('page', $view)
         );
+    }
+
+    /** En-têtes liés à la langue : Vary, et mémorisation du choix explicite (?lang=) dans un cookie. @return array<string, string> */
+    private static function languageHeaders(array $get, string $lang): array
+    {
+        $headers = ['Vary' => 'Accept-Language, Cookie'];
+        if (isset($get['lang']) && $get['lang'] === $lang) {
+            $headers['Set-Cookie'] = 's3d_lang=' . $lang . '; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly';
+        }
+        return $headers;
+    }
+
+    /**
+     * Paramètres de la requête à conserver (sauf la langue) dans le formulaire du sélecteur de langue.
+     * @return list<array{string, string}>
+     */
+    private static function hiddenFields(array $get): array
+    {
+        $fields = [];
+        foreach ($get as $name => $value) {
+            if ($name === 'lang' || !is_string($name)) {
+                continue;
+            }
+            foreach ((array) $value as $one) {
+                if (is_string($one)) {
+                    $fields[] = [is_array($value) ? $name . '[]' : $name, $one];
+                }
+            }
+        }
+        return $fields;
     }
 
     /**
@@ -529,10 +565,10 @@ final class App
         if ($editor->login($password)) {
             return new Response(303, ['Location' => '?', 'Cache-Control' => 'no-store'] + self::securityHeaders());
         }
-        return self::loginPage($options, $server, true);
+        return self::loginPage($options, $server, true, $get);
     }
 
-    private static function loginPage(array $options, array $server, bool $failed = false): Response
+    private static function loginPage(array $options, array $server, bool $failed = false, array $get = []): Response
     {
         $editor = $options['editor'] ?? null;
         if (!$editor instanceof Editor) {
@@ -541,12 +577,14 @@ final class App
         if (!$failed && $editor->isEditor()) {
             return new Response(303, ['Location' => '?', 'Cache-Control' => 'no-store'] + self::securityHeaders());
         }
-        $t = Messages::fr();
+        $lang = Messages::negotiate($get, $server);
+        $t = Messages::for($lang);
         return new Response(
             $failed ? 401 : 200,
-            ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store'] + self::securityHeaders(true),
+            ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store'] + self::languageHeaders($get, $lang) + self::securityHeaders(true),
             self::render('login', [
-                't' => $t, 'title' => (string) ($options['title'] ?? 'Galerie stéréo 3D'), 'failed' => $failed,
+                'lang' => $lang, 'languages' => Messages::LANGUAGES, 'langFields' => self::hiddenFields($get),
+                't' => $t, 'title' => (string) ($options['title'] ?? $t['site_title']), 'failed' => $failed,
                 'assetVersion' => static fn (string $name): int => (int) @filemtime(dirname(__DIR__) . '/assets/' . $name),
             ])
         );

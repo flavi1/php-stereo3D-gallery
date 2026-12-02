@@ -15,8 +15,10 @@
 <title><?= $e($t['login_title']) ?> – <?= $e($title) ?></title>
 <link rel="icon" href="?asset=favicon.svg&amp;v=<?= $assetVersion('favicon.svg') ?>" type="image/svg+xml">
 <link rel="stylesheet" href="?asset=viewer.css&amp;v=<?= $assetVersion('viewer.css') ?>">
+<script src="?asset=lang.js&amp;v=<?= $assetVersion('lang.js') ?>" defer></script>
 </head>
 <body>
+<header><?php include __DIR__ . '/lang.php'; ?></header>
 <main class="login" id="main">
     <h1><?= $e($t['login_title']) ?></h1>
     <?php if ($failed) : ?><p class="notice" role="alert"><?= $e($t['login_failed']) ?></p><?php endif; ?>

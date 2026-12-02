@@ -138,7 +138,7 @@ def main() -> int:
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=args.chrome or None, args=["--no-sandbox"])
-            page = browser.new_page(viewport=VIEW)
+            page = browser.new_page(viewport=VIEW, locale="fr-FR")
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.clock.install()
@@ -147,6 +147,7 @@ def main() -> int:
             page.close()
             run_selection_checks(browser, c, args, base, gallery, tmp, env)
             run_video_checks(browser, c, args, base)
+            run_language_checks(browser, c, args, base)
             browser.close()
     finally:
         server.terminate()
@@ -595,7 +596,7 @@ def read_json(path: Path) -> dict:
 def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tmp: Path, env: dict) -> None:
     """Période, cases à cocher, enregistrement : en local (éditeur), puis en ligne (visiteur / éditeur connecté)."""
     errors: list[str] = []
-    ctx = browser.new_context(viewport=VIEW)
+    ctx = browser.new_context(viewport=VIEW, locale="fr-FR")
     page = ctx.new_page()
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -725,7 +726,7 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
         except OSError:
             time.sleep(0.1)
     try:
-        visitor = browser.new_context(viewport=VIEW)
+        visitor = browser.new_context(viewport=VIEW, locale="fr-FR")
         v = visitor.new_page()
         v.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         v.on("pageerror", lambda e: errors.append(str(e)))
@@ -759,7 +760,7 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
         c.check(r.status == 403 and (web / "demo.diaporama.json").is_file(), "visiteur : suppression refusée (403)")
         visitor.close()
 
-        admin = browser.new_context(viewport=VIEW, permissions=["clipboard-read", "clipboard-write"])
+        admin = browser.new_context(viewport=VIEW, locale="fr-FR", permissions=["clipboard-read", "clipboard-write"])
         a = admin.new_page()
         a.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         a.on("pageerror", lambda e: errors.append(str(e)))
@@ -767,10 +768,10 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
         page = a
         axe("page de connexion")
         a.fill("#login-password", "mauvais")
-        a.click("button[type=submit]")
+        a.click("main button[type=submit]")
         c.check(a.locator("[role=alert]").count() == 1 and "incorrect" in a.inner_text("[role=alert]"), "mauvais mot de passe : message")
         a.fill("#login-password", "motdepasse")
-        a.click("button[type=submit]")
+        a.click("main button[type=submit]")
         a.wait_for_selector(".badge-editor")
         c.check(a.locator("form[action='?logout'] button").count() == 1, "connecté : bouton de déconnexion")
         cookies = {k["name"]: k for k in admin.cookies()}
@@ -903,6 +904,48 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     c.check(r.status == 200 and r.headers.get("accept-ranges") == "bytes" and r.headers.get("content-type") == "video/webm", "vidéo entière : 200, Accept-Ranges, type MIME")
     ctx.close()
     c.check(not errors, f"aucune erreur console/JS (vidéo) {errors[:3] if errors else ''}")
+
+
+def run_language_checks(browser, c: Checker, args, base: str) -> None:
+    """Langues : détection par le navigateur, sélecteur en haut à droite, mémorisation, accessibilité."""
+    print("Langues")
+    expected = {"en": "Skip to content", "fr": "Aller au contenu", "km": "រំលងទៅមាតិកា", "vi": "Chuyển đến nội dung"}
+    for loc, text in (("vi-VN", expected["vi"]), ("km-KH", expected["km"]), ("fr-CA", expected["fr"]), ("de-DE", expected["en"])):
+        ctx = browser.new_context(viewport=VIEW, locale=loc)
+        pg = ctx.new_page()
+        pg.goto(base)
+        c.check(text in pg.inner_text(".skip-link >> nth=0") or text == pg.text_content(".skip-link >> nth=0"), f"langue du navigateur {loc} : {text}")
+        ctx.close()
+    ctx = browser.new_context(viewport=VIEW, locale="de-DE")
+    pg = ctx.new_page()
+    errors: list[str] = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(base + "?dir=2026/11/30")
+    c.check(pg.evaluate("() => document.documentElement.lang") == "en", "de-DE : anglais par défaut")
+    box = pg.locator("#lang-select").bounding_box()
+    c.check(box is not None and box["x"] > VIEW["width"] / 2 and box["y"] < 150, "sélecteur en haut à droite")
+    c.check(not pg.is_visible(".lang__go"), "bouton d'envoi masqué quand JavaScript fonctionne")
+    pg.select_option("#lang-select", "vi")
+    pg.wait_for_function("() => document.documentElement.lang === 'vi'")
+    c.check("dir=2026%2F11%2F30" in pg.url and "lang=vi" in pg.url, "le dossier courant est conservé")
+    pg.goto(base + "?dir=2026/11/30")
+    c.check(pg.evaluate("() => document.documentElement.lang") == "vi", "le choix est mémorisé (cookie)")
+    c.check(pg.evaluate("() => document.getElementById('lang-select').value") == "vi", "sélecteur sur la langue active")
+    pg.select_option("#lang-select", "km")
+    pg.wait_for_function("() => document.documentElement.lang === 'km'")
+    pg.locator("a.thumb").first.click()
+    pg.wait_for_function("() => !document.querySelector('#viewer').hidden")
+    c.check(pg.inner_text("#viewer-close") == "បិទ", "la visionneuse suit la langue (khmer)")
+    c.check(pg.get_attribute("#viewer-next", "aria-label") == "រូបថតបន្ទាប់", "boutons de la visionneuse traduits")
+    pg.keyboard.press("Escape")
+    if args.axe and Path(args.axe).is_file():
+        for code in ("en", "fr", "km", "vi"):
+            pg.goto(base + f"?dir=2026/11/30&lang={code}")
+            pg.evaluate(Path(args.axe).read_text())
+            res = pg.evaluate("async () => (await axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa','best-practice']})).violations.map(v => v.id + ': ' + v.nodes.length)")
+            c.check(res == [], f"axe ({code}) : {res}")
+    c.check(not errors, f"aucune erreur JS {errors[:2] if errors else ''}")
+    ctx.close()
 
 
 if __name__ == "__main__":

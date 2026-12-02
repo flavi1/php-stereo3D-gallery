@@ -64,7 +64,15 @@ Le calcul est exact : la photo entière est dessinée une fois, un seul filtre S
 
   Ni mode d'affichage ni format stéréo : la personne qui lit choisit 2D, 3D ou anaglyphe, et le format de chaque photo est détecté à partir de son nom. Les chemins sont relatifs, sans `..` ni segment caché ; les photos disparues sont ignorées à la lecture.
 - **Charger.** `?show=<identifiant>` ouvre le diaporama ; pour l'éditeur, il devient la sélection (on peut le retoucher puis le mettre à jour). « Lancer le diaporama » démarre la lecture à la vitesse enregistrée. « Rouvrir la période » retrouve la période et les dates décochées.
-- **Fond sonore.** Si un fichier `<titre>.m3u` (même identifiant que le diaporama) se trouve à côté de `<titre>.diaporama.json`, ses morceaux sont lus en boucle pendant le diaporama ; un bouton « Couper la musique / Activer la musique » (mémorisé par le navigateur) suffit à le commander. Seuls les chemins **relatifs au fichier `.m3u`**, vers des fichiers son (`mp3`, `ogg`, `opus`, `flac`, `wav`, `m4a`, `aac`…) situés **dans la galerie**, sont retenus ; adresses http(s), chemins absolus et commentaires sont ignorés.
+- **Fond sonore.**
+  - *Diaporama enregistré* : si un fichier `<titre>.m3u` (même identifiant que le diaporama) se trouve à côté de `<titre>.diaporama.json`, ses morceaux sont lus en boucle pendant le diaporama.
+  - *Vues non enregistrées* (dossier, période) : la première `.playlist.m3u` trouvée dans `RACINE/AAAA/MM/JJ/`, sinon `RACINE/AAAA/MM/`, sinon `RACINE/AAAA/`, sinon `RACINE/`.
+  - Un bouton « Couper la musique / Activer la musique » (mémorisé par le navigateur) la commande. **Quand une playlist existe, les vidéos sont muettes** et la musique continue pendant leur lecture.
+  - En mode éditeur, le bouton « Aide : musique de fond » explique où créer le fichier.
+  - Chemins acceptés dans le `.m3u` (sons `mp3`, `ogg`, `opus`, `flac`, `wav`, `m4a`, `aac`) : relatifs au `.m3u` et situés dans la galerie ; adresses du **même site** (`/musique/a.mp3`, `https://ce-site/…`) ; adresses d'**autres sites** seulement si elles figurent dans l'option `musicOrigins` (`['https://musique.example']`, ajoutée à la CSP `media-src`) ; fichiers **de l'ordinateur** (`~/Musique/a.mp3`, chemins absolus, `../`) uniquement en local (option `localMusic`, activée par l'utilitaire en ligne de commande), servis par des adresses signées (HMAC) qui ne donnent accès qu'aux fichiers son listés. Le reste est ignoré.
+- **Vidéos.** `mp4`, `m4v`, `mov`, `webm` et `mkv` copiés dans `AAAA/MM/JJ/` apparaissent avec les photos (badge ▶ et durée). Avec `ffmpeg` et `ffprobe` dans le `PATH` (ou `STEREO3D_FFMPEG_DIR`), la vignette est extraite de la vidéo, mise en cache comme les autres ; sans eux, une vignette d'attente est dessinée. Les noms `….3D.HSBS.mp4`, `….3D.HTAB.mp4`… indiquent le format stéréo. Dans la visionneuse, lecture/pause, barre de position, fin de vidéo qui fait avancer le diaporama ; en 3D, deux vidéos synchronisées (une par œil). Les navigateurs ne lisent pas tous les codecs (H.265 notamment) : la vignette reste visible, la lecture peut échouer.
+- **Index.** Les dimensions et durées lues dans les fichiers (surtout `ffprobe`) sont gardées dans `index.sqlite` du dossier de cache (clé : chemin, date, taille). Le parcours d'un jour ou d'une période n'ouvre donc plus chaque fichier ; seule la première vignette de chaque photo coûte du calcul. Extension `pdo_sqlite` requise, sinon la galerie fonctionne sans index.
+- **Langues.** Anglais, français, khmer, vietnamien (`src/lang/*.json`), sélecteur en haut à droite. Ordre : `?lang=` (mémorisé dans le cookie `s3d_lang`), cookie, en-tête `Accept-Language` du navigateur, puis anglais. Les traductions khmère et vietnamienne gagneraient à être relues par une personne dont c'est la langue.
 - **Télécharger** la photo affichée : bouton dans les contrôles de la visionneuse (fichier d'origine, nommé `AAAA-MM-JJ_HH_MM_SS….ext`).
 
 ### Éditeur et visiteur
@@ -94,14 +102,14 @@ CSP stricte (`default-src 'none'`, scripts et styles `'self'`, requêtes et form
 ## Tests
 
 ```
-php tests/run.php                      # bibliothèque PHP
+php tests/run.php                      # bibliothèque PHP (ffmpeg requis pour les tests vidéo)
 node --test tests/js/layout.test.mjs   # géométrie stéréo
 python3 tests/e2e/run.py               # Playwright + Chrome : modes, pixels des anaglyphes, calibrage, clavier, sélection et diaporamas, connexion éditeur (option --axe)
 ```
 
 ## Limites
 
-Photos seulement (pas de vidéo), pas de MPO/.jps, vignettes GD uniquement (pas d'Imagick), orientation EXIF lue pour les JPEG (photos de téléphone prises en portrait : vignettes et dimensions), HEIC non géré. Le calibrage se fait à l'œil nu : il corrige les couleurs, pas la profondeur.
+Pas de MPO/.jps, vignettes d'images en GD uniquement (pas d'Imagick), vignettes de vidéos par ffmpeg, orientation EXIF lue pour les JPEG (photos de téléphone prises en portrait : vignettes et dimensions), HEIC non géré. Le calibrage se fait à l'œil nu : il corrige les couleurs, pas la profondeur.
 
 ## Licence
 

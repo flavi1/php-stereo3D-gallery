@@ -27,12 +27,14 @@ foreach ($modes as $displayMode) {
 <script src="?asset=stereo-layout.js&amp;v=<?= $assetVersion('stereo-layout.js') ?>" defer></script>
 <script src="?asset=viewer.js&amp;v=<?= $assetVersion('viewer.js') ?>" defer></script>
 <script src="?asset=selection.js&amp;v=<?= $assetVersion('selection.js') ?>" defer></script>
+<script src="?asset=lang.js&amp;v=<?= $assetVersion('lang.js') ?>" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main"><?= $e($t['skip']) ?></a>
 <a class="skip-link" href="#panel"><?= $e($t['panel_title']) ?></a>
 
 <header class="site-header">
+    <?php include __DIR__ . '/lang.php'; ?>
     <h1><?= $e($title) ?></h1>
     <nav aria-label="<?= $e($t['breadcrumb']) ?>">
         <ol class="breadcrumb">

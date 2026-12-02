@@ -312,7 +312,7 @@ same('2026-11-30', $sgal->dayPhotos('2026-11-30')[0]->dateKey(), 'Photo::dateKey
 same('lundi 30 novembre 2026', Messages::longDate('2026-11-30'), 'date longue');
 
 section('App : période, diaporama, rôles éditeur / visiteur');
-$sv = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/index.php'];
+$sv = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/index.php', 'HTTP_ACCEPT_LANGUAGE' => 'fr'];
 $o = ['cacheDir' => $cache, 'passthrough' => false];
 $data = static function (?\Stereo3DGallery\Response $r): array {
     preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', (string) $r->body, $mm);
@@ -553,7 +553,7 @@ if ($ffmpeg === null || Media::binary('ffprobe') === null) {
     removeTree($img);
 
     // page : vidéos dans le JSON, vignette
-    $r = App::respond(['dir' => '2026/12/01'], ['REQUEST_URI' => '/index.php', 'REQUEST_METHOD' => 'GET'], $vg, ['cacheDir' => $vc, 'passthrough' => false]);
+    $r = App::respond(['dir' => '2026/12/01'], ['REQUEST_URI' => '/index.php', 'REQUEST_METHOD' => 'GET', 'HTTP_ACCEPT_LANGUAGE' => 'fr'], $vg, ['cacheDir' => $vc, 'passthrough' => false]);
     $d = $data($r);
     same(['video', 'video', 'video', 'video'], array_column($d['photos'], 'kind'), 'page : kind=video dans les données');
     same(2, $d['photos'][0]['duration'] ?? null, 'page : durée arrondie');
@@ -571,7 +571,7 @@ if ($ffmpeg === null || Media::binary('ffprobe') === null) {
 
 // ---------------------------------------------------------------------------
 section('App : réponses HTTP');
-$server = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/photos/index.php'];
+$server = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/photos/index.php', 'HTTP_ACCEPT_LANGUAGE' => 'fr'];
 $opts = ['cacheDir' => $cache, 'passthrough' => false, 'title' => 'Ma galerie'];
 $r = App::respond([], $server, $root, $opts);
 same(200, $r->status, 'page d’accueil 200');
@@ -616,6 +616,52 @@ same(null, $r, 'passthrough : le serveur interne sert lui-même l’image');
 same(404, App::respond([], ['REQUEST_URI' => '/notes.txt'] + $server, $root, ['passthrough' => true] + $opts)->status, 'passthrough : URL inconnue 404');
 same(200, App::respond([], ['REQUEST_URI' => '/'] + $server, $root, ['passthrough' => true] + $opts)->status, 'passthrough : racine 200');
 
+section('Langues : en, fr, km, vi');
+$ref = array_keys(Messages::for('en'));
+foreach (array_keys(Messages::LANGUAGES) as $code) {
+    $t = Messages::for($code);
+    same([], array_merge(array_diff($ref, array_keys($t)), array_diff(array_keys($t), $ref)), "$code : toutes les clés sont traduites");
+    $empty = array_filter($t, static fn ($v): bool => !is_string($v) || trim($v) === '');
+    same([], array_keys($empty), "$code : aucune chaîne vide");
+    same(12, count(explode('|', $t['months'])), "$code : douze mois");
+    same(7, count(explode('|', $t['weekdays'])), "$code : sept jours");
+    foreach (Messages::for('en') as $k => $v) {
+        preg_match_all('/\{[a-z]+\}/', $v, $a);
+        preg_match_all('/\{[a-z]+\}/', $t[$k], $b);
+        $x = array_unique($a[0]);
+        $y = array_unique($b[0]);
+        sort($x);
+        sort($y);
+        if ($x !== $y) {
+            check(false, "$code : marqueurs de « $k »");
+        }
+    }
+}
+same('en', Messages::negotiate([], []), 'défaut : anglais');
+same('vi', Messages::fromAcceptLanguage('km;q=0.4, vi-VN,vi;q=0.9, en;q=0.8'), 'Accept-Language : plus haut q (vi)');
+same('km', Messages::fromAcceptLanguage('de, km-KH;q=0.7, ja;q=0.9'), 'Accept-Language : première langue proposée');
+same(null, Messages::fromAcceptLanguage('de, ja'), 'Accept-Language : aucune langue connue');
+same('fr', Messages::negotiate([], ['HTTP_ACCEPT_LANGUAGE' => 'fr-CA,fr;q=0.9,en;q=0.5']), 'négociation par en-tête');
+same('km', Messages::negotiate([], ['HTTP_ACCEPT_LANGUAGE' => 'fr', 'HTTP_COOKIE' => 'a=1; s3d_lang=km']), 'le cookie l’emporte sur l’en-tête');
+same('vi', Messages::negotiate(['lang' => 'vi'], ['HTTP_COOKIE' => 's3d_lang=km']), 'le paramètre lang l’emporte sur le cookie');
+same('en', Messages::negotiate(['lang' => 'xx'], ['HTTP_COOKIE' => 's3d_lang=zz']), 'langue inconnue ignorée');
+same('lundi 30 novembre 2026', Messages::longDate('2026-11-30', Messages::for('fr')), 'date longue en français');
+same('Monday, 30 November 2026', Messages::longDate('2026-11-30', Messages::for('en')), 'date longue en anglais');
+check(str_contains((string) Messages::longDate('2026-11-30', Messages::for('km')), 'វិច្ឆិកា'), 'date longue en khmer');
+check(str_contains((string) Messages::longDate('2026-11-30', Messages::for('vi')), 'Thứ Hai'), 'date longue en vietnamien');
+$lo = ['cacheDir' => $cache, 'passthrough' => false];
+$lb = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/photos/index.php'];
+foreach (['en' => 'Skip to content', 'fr' => 'Aller au contenu', 'km' => 'រំលងទៅមាតិកា', 'vi' => 'Chuyển đến nội dung'] as $code => $text) {
+    $r = App::respond([], $lb + ['HTTP_ACCEPT_LANGUAGE' => $code], $root, $lo);
+    check(str_contains($r->body, '<html lang="' . $code . '">') && str_contains($r->body, $text), "page en $code (en-tête)");
+}
+$r = App::respond([], $lb, $root, $lo);
+check(str_contains($r->body, '<html lang="en">') && str_contains($r->body, 'id="lang-select"'), 'sans préférence : anglais et sélecteur');
+check(str_contains($r->headers['Vary'] ?? '', 'Accept-Language') && !isset($r->headers['Set-Cookie']), 'Vary présent, pas de cookie sans choix');
+$r = App::respond(['lang' => 'km', 'dir' => '2026/11'], $lb + ['HTTP_ACCEPT_LANGUAGE' => 'fr'], $root, $lo);
+check(str_contains($r->headers['Set-Cookie'] ?? '', 's3d_lang=km') && str_contains($r->headers['Set-Cookie'], 'SameSite=Lax'), 'choix explicite : cookie');
+check(str_contains($r->body, '<option value="km" lang="km" selected>') && str_contains($r->body, 'name="dir" value="2026/11"'), 'sélecteur : langue active et paramètres conservés');
+
 section('App : noms de fichiers hostiles (XSS)');
 $evil = '"><img src=x onerror=alert(1)>.jpg';
 makeImage("$root/evil/$evil", 40, 20);
@@ -623,7 +669,7 @@ makeImage("$root/evil/</script><script>alert(2)</script>.png", 40, 20, 'png');
 $r = App::respond(['dir' => 'evil'], $server, $root, $opts);
 same(200, $r->status, 'dossier hostile servi');
 check(!str_contains($r->body, '<img src=x') && !str_contains($r->body, '<script>alert'), 'aucune balise injectée dans le HTML');
-check(substr_count($r->body, '</script>') === 4, 'le JSON embarqué ne peut pas fermer la balise <script>');
+check(substr_count($r->body, '</script>') === 5, 'le JSON embarqué ne peut pas fermer la balise <script>');
 preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', $r->body, $m);
 check(is_array(json_decode($m[1], true)), 'JSON embarqué valide malgré les noms hostiles');
 
