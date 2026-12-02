@@ -1,25 +1,30 @@
 /*
  * Visionneuse stéréo : rendu en SVG (pas de canvas), plein écran, diaporama, contrôles qui se
- * masquent 5 s après le dernier mouvement de souris.
+ * masquent 5 s après le dernier mouvement de souris, réglages et calibrage des anaglyphes.
  *
- * Accessibilité : <dialog> modal natif, carrousel ARIA (APG), contrôles joignables au clavier même
- * masqués (ils réapparaissent dès qu'une touche est pressée ou qu'un contrôle reçoit le focus),
- * annonces par régions live, diaporama arrêté par défaut avec bouton pause.
+ * Accessibilité : la visionneuse est un <div role="dialog" aria-modal="true"> (un <dialog> natif ne
+ * peut pas passer en plein écran) ; le reste de la page est rendu inerte, le focus est piégé,
+ * Échap ferme et le focus revient sur la vignette. Réglages et calibrage sont de vrais <dialog>
+ * modaux. Carrousel ARIA (APG), contrôles joignables au clavier même masqués (ils réapparaissent
+ * dès qu'une touche est pressée ou qu'un contrôle reçoit le focus), annonces par régions live,
+ * diaporama arrêté par défaut avec bouton pause.
  */
 (function () {
     'use strict';
 
     var L = window.Stereo3DLayout;
     var dataEl = document.getElementById('gallery-data');
-    var dialog = document.getElementById('viewer');
-    if (!L || !dataEl || !dialog || typeof dialog.showModal !== 'function') {
+    var viewer = document.getElementById('viewer');
+    if (!L || !dataEl || !viewer || typeof HTMLDialogElement !== 'function') {
         return; // sans JavaScript (ou navigateur ancien) : les vignettes ouvrent l'image d'origine
     }
 
     var SVG_NS = 'http://www.w3.org/2000/svg';
     var IDLE_MS = 5000;
     var CACHE_SIZE = 5;
+    var MAX_CUSTOM_PROFILES = 30;
     var STORAGE_KEY = 'stereo3d-gallery';
+    var PROFILES_KEY = 'stereo3d-gallery-profiles';
 
     var data = JSON.parse(dataEl.textContent);
     var photos = data.photos;
@@ -30,11 +35,19 @@
     var el = {
         stage: $('viewer-stage'), svg: $('viewer-svg'), alt: $('viewer-alt'), error: $('viewer-error'),
         title: $('viewer-title'), top: $('viewer-top'), bottom: $('viewer-bottom'),
-        close: $('viewer-close'), mode: $('viewer-mode'), swap: $('viewer-swap'),
+        close: $('viewer-close'), settingsBtn: $('viewer-settings'),
         fullscreen: $('viewer-fullscreen'), prev: $('viewer-prev'), next: $('viewer-next'),
         play: $('viewer-play'), playIcon: $('viewer-play-icon'), slower: $('viewer-slower'),
         faster: $('viewer-faster'), interval: $('viewer-interval'),
-        live: $('viewer-live'), status: $('viewer-status')
+        live: $('viewer-live'), status: $('viewer-status'),
+        settings: $('settings'), mode: $('settings-mode'), swap: $('settings-swap'),
+        profileBox: $('settings-profile-box'), profile: $('settings-profile'),
+        calibrateBtn: $('settings-calibrate'), deleteBtn: $('settings-delete'),
+        exportBtn: $('settings-export'), importBtn: $('settings-import'), importFile: $('settings-import-file'),
+        settingsClose: $('settings-close'), settingsStatus: $('settings-status'), settingsMessage: $('settings-message'),
+        calib: $('calib'), calibSvg: $('calib-svg'), calibInstruction: $('calib-instruction'),
+        calibName: $('calib-name'), calibMessage: $('calib-message'),
+        calibSave: $('calib-save'), calibCancel: $('calib-cancel'), calibReset: $('calib-reset')
     };
     var labels = {
         play: el.play.getAttribute('aria-label'),
@@ -49,13 +62,16 @@
         mode: '2d',
         swap: false,
         intervalIndex: L.DEFAULT_INTERVAL_INDEX,
+        profile: { rc: L.DEFAULT_PRESET.rc, gm: L.DEFAULT_PRESET.gm, ab: L.DEFAULT_PRESET.ab }, // id choisi par famille
+        custom: [],          // réglages personnels (normalisés)
         playing: false,
         current: null,       // { photo, img, w, h } de la photo affichée
         token: 0,            // invalide les chargements dépassés
         pushed: false,       // une entrée d'historique a été ajoutée à l'ouverture
         lastInput: 'mouse',
         selectOpen: false,
-        reopening: 0         // fermetures internes à ignorer (voir raiseDialog)
+        opener: null,        // élément qui avait le focus avant l'ouverture (vignette)
+        inerted: []          // éléments de la page rendus inertes pendant l'affichage
     };
     var cache = new Map();   // index -> { img, w, h }
     var playTimer = null;
@@ -72,15 +88,33 @@
                 saved.intervalIndex < L.INTERVALS.length) {
                 state.intervalIndex = saved.intervalIndex;
             }
+            if (saved.profile && typeof saved.profile === 'object') {
+                L.FAMILIES.forEach(function (f) {
+                    if (typeof saved.profile[f] === 'string') { state.profile[f] = saved.profile[f]; }
+                });
+            }
         } catch (e) { /* stockage indisponible : on garde les valeurs par défaut */ }
+        try {
+            var list = JSON.parse(localStorage.getItem(PROFILES_KEY) || '[]');
+            state.custom = (Array.isArray(list) ? list : []).map(L.normalizeProfile)
+                .filter(Boolean).slice(0, MAX_CUSTOM_PROFILES);
+        } catch (e) { state.custom = []; }
+        // un réglage choisi mais disparu : retour au préréglage de la famille
+        L.FAMILIES.forEach(function (f) {
+            if (!profileById(state.profile[f])) { state.profile[f] = L.DEFAULT_PRESET[f]; }
+        });
     }
 
     function savePrefs() {
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                mode: state.mode, swap: state.swap, intervalIndex: state.intervalIndex
+                mode: state.mode, swap: state.swap, intervalIndex: state.intervalIndex, profile: state.profile
             }));
         } catch (e) { /* ignoré */ }
+    }
+
+    function saveProfiles() {
+        try { localStorage.setItem(PROFILES_KEY, JSON.stringify(state.custom)); } catch (e) { /* ignoré */ }
     }
 
     // ---------------------------------------------------------------- annonces
@@ -96,9 +130,34 @@
 
     function intervalSeconds() { return L.INTERVALS[state.intervalIndex]; }
 
+    // ---------------------------------------------------------------- réglages de couleur
+
+    function presetName(id) { return t['preset_' + id] || id; }
+
+    function profileById(id) {
+        var preset = L.presetProfile(id);
+        if (preset) { preset.name = presetName(id); return preset; }
+        for (var i = 0; i < state.custom.length; i++) {
+            if (state.custom[i].id === id) { return state.custom[i]; }
+        }
+        return null;
+    }
+
+    function isCustom(profile) { return !!profile && profile.id.indexOf('custom-') === 0; }
+
+    function currentProfile() {
+        var family = L.familyOf(state.mode) || 'rc';
+        return profileById(state.profile[family]) || L.presetProfile(L.DEFAULT_PRESET[family]);
+    }
+
+    function newProfileId() {
+        return 'custom-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    }
+
     // ---------------------------------------------------------------- scène SVG
 
     var eyes = {};
+    var ana = {};
 
     function svgEl(name, attrs) {
         var node = document.createElementNS(SVG_NS, name);
@@ -106,24 +165,67 @@
         return node;
     }
 
+    /**
+     * Filtre anaglyphe en une passe : la vue droite est décalée sur la vue gauche (feOffset),
+     * chaque matrice est séparée en parties positive et négative (voir splitHalf) et la sortie
+     * vaut 2·(P_g + P_d) − 2·(N_g + N_d), écrêtée une seule fois à la fin : les coefficients
+     * négatifs de Dubois sont donc appliqués exactement.
+     */
+    function makeAnaFilter(id) {
+        var filter = svgEl('filter', {
+            id: id, filterUnits: 'userSpaceOnUse', primitiveUnits: 'userSpaceOnUse',
+            'color-interpolation-filters': 'sRGB'
+        });
+        var shift = svgEl('feOffset', { 'in': 'SourceGraphic', result: 'r' });
+        var matrix = function (input, result) {
+            return svgEl('feColorMatrix', { 'in': input, type: 'matrix', result: result });
+        };
+        var sum = function (a, b, result) {
+            return svgEl('feComposite', { 'in': a, in2: b, operator: 'arithmetic', k1: 0, k2: 1, k3: 1, k4: 0, result: result });
+        };
+        var pl = matrix('SourceGraphic', 'pl');
+        var pr = matrix('r', 'pr');
+        var nl = matrix('SourceGraphic', 'nl');
+        var nr = matrix('r', 'nr');
+        var invert = svgEl('feComponentTransfer', { 'in': 'n', result: 'nb' });
+        ['R', 'G', 'B'].forEach(function (c) {
+            invert.appendChild(svgEl('feFunc' + c, { type: 'linear', slope: -2, intercept: 1 }));
+        });
+        var out = svgEl('feComposite', { 'in': 'p', in2: 'nb', operator: 'arithmetic', k1: 0, k2: 2, k3: 1, k4: -1 });
+        [shift, pl, pr, nl, nr, sum('pl', 'pr', 'p'), sum('nl', 'nr', 'n'), invert, out].forEach(function (n) {
+            filter.appendChild(n);
+        });
+        return {
+            node: filter,
+            update: function (matrices, region, offset) {
+                var left = L.splitHalf(matrices.left);
+                var right = L.splitHalf(matrices.right);
+                pl.setAttribute('values', left.pos.join(' '));
+                nl.setAttribute('values', left.neg.join(' '));
+                pr.setAttribute('values', right.pos.join(' '));
+                nr.setAttribute('values', right.neg.join(' '));
+                shift.setAttribute('dx', offset.dx.toFixed(2));
+                shift.setAttribute('dy', offset.dy.toFixed(2));
+                filter.setAttribute('x', region.x.toFixed(2));
+                filter.setAttribute('y', region.y.toFixed(2));
+                filter.setAttribute('width', region.w.toFixed(2));
+                filter.setAttribute('height', region.h.toFixed(2));
+            }
+        };
+    }
+
     function buildScene() {
         var defs = svgEl('defs');
-        Object.keys(L.ANAGLYPHS).forEach(function (id) {
-            ['left', 'right'].forEach(function (side) {
-                var filter = svgEl('filter', {
-                    id: 'f-' + id + '-' + side,
-                    'color-interpolation-filters': 'sRGB'
-                });
-                filter.appendChild(svgEl('feColorMatrix', {
-                    type: 'matrix', values: L.ANAGLYPHS[id][side].join(' ')
-                }));
-                defs.appendChild(filter);
-            });
-        });
+        ana.filter = makeAnaFilter('f-ana');
+        ana.clipRect = svgEl('rect');
+        var clip = svgEl('clipPath', { id: 'c-ana' });
+        clip.appendChild(ana.clipRect);
+        defs.appendChild(ana.filter.node);
+        defs.appendChild(clip);
         el.svg.appendChild(defs);
-        el.svg.appendChild(svgEl('rect', { class: 'viewer__bg', x: 0, y: 0, width: '100%', height: '100%', fill: '#000' }));
+        el.svg.appendChild(svgEl('rect', { x: 0, y: 0, width: '100%', height: '100%', fill: '#000' }));
         ['left', 'right'].forEach(function (side) {
-            var group = svgEl('g', { class: 'eye eye--' + side, 'aria-hidden': 'true' });
+            var group = svgEl('g', { 'class': 'eye eye--' + side, 'aria-hidden': 'true' });
             var crop = svgEl('svg', { preserveAspectRatio: 'none', overflow: 'hidden' });
             var image = svgEl('image', { x: 0, y: 0, preserveAspectRatio: 'none' });
             crop.appendChild(image);
@@ -131,9 +233,15 @@
             el.svg.appendChild(group);
             eyes[side] = { group: group, crop: crop, image: image };
         });
+        ana.group = svgEl('g', { 'class': 'ana', 'aria-hidden': 'true', 'clip-path': 'url(#c-ana)', display: 'none' });
+        var filtered = svgEl('g', { filter: 'url(#f-ana)' });
+        ana.image = svgEl('image', { preserveAspectRatio: 'none' });
+        filtered.appendChild(ana.image);
+        ana.group.appendChild(filtered);
+        el.svg.appendChild(ana.group);
     }
 
-    function placeEye(side, dest, src, filterId, blend) {
+    function placeEye(side, dest, src) {
         var eye = eyes[side];
         if (!dest) {
             eye.group.setAttribute('display', 'none');
@@ -145,12 +253,6 @@
         eye.crop.setAttribute('width', dest.w.toFixed(2));
         eye.crop.setAttribute('height', dest.h.toFixed(2));
         eye.crop.setAttribute('viewBox', [src.x, src.y, src.w, src.h].join(' '));
-        if (filterId) {
-            eye.group.setAttribute('filter', 'url(#' + filterId + ')');
-        } else {
-            eye.group.removeAttribute('filter');
-        }
-        eye.group.classList.toggle('eye--blend', !!blend);
     }
 
     function render() {
@@ -160,12 +262,28 @@
         if (!cur || !vw || !vh) { return; }
         el.svg.setAttribute('viewBox', '0 0 ' + vw + ' ' + vh);
         var rects = L.eyeRects(cur.photo.layout, cur.w, cur.h);
+        if (L.isAnaglyph(state.mode)) {
+            var g = L.anaglyphGeometry(rects, cur.w, cur.h, vw, vh, state.swap);
+            eyes.left.group.setAttribute('display', 'none');
+            eyes.right.group.setAttribute('display', 'none');
+            ana.group.removeAttribute('display');
+            ana.filter.update(L.buildMatrices(currentProfile()), g.image, g.shift);
+            ana.clipRect.setAttribute('x', g.clip.x);
+            ana.clipRect.setAttribute('y', g.clip.y);
+            ana.clipRect.setAttribute('width', g.clip.w);
+            ana.clipRect.setAttribute('height', g.clip.h);
+            ana.image.setAttribute('x', g.image.x.toFixed(2));
+            ana.image.setAttribute('y', g.image.y.toFixed(2));
+            ana.image.setAttribute('width', g.image.w.toFixed(2));
+            ana.image.setAttribute('height', g.image.h.toFixed(2));
+            return;
+        }
+        ana.group.setAttribute('display', 'none');
         var srcLeft = state.swap ? rects.right : rects.left;
         var srcRight = state.swap ? rects.left : rects.right;
         var dest = L.placeEyes(state.mode, rects.aspect, vw, vh);
-        var ana = L.isAnaglyph(state.mode);
-        placeEye('left', dest.left, srcLeft, ana ? 'f-' + state.mode + '-left' : null, false);
-        placeEye('right', dest.right, srcRight, ana ? 'f-' + state.mode + '-right' : null, ana);
+        placeEye('left', dest.left, srcLeft);
+        placeEye('right', dest.right, srcRight);
     }
 
     function setImage(entry) {
@@ -175,6 +293,7 @@
             image.setAttribute('width', entry.w);
             image.setAttribute('height', entry.h);
         });
+        ana.image.setAttribute('href', entry.photo.url);
     }
 
     // ---------------------------------------------------------------- chargement des photos
@@ -276,14 +395,12 @@
 
     function changeSpeed(faster) {
         var next = L.stepInterval(state.intervalIndex, faster ? -1 : 1);
-        if (next === state.intervalIndex) {
-            say(el.status, fmt(t.interval_set, speedParams()));
-            return;
+        if (next !== state.intervalIndex) {
+            state.intervalIndex = next;
+            updateInterval();
+            savePrefs();
+            schedule();
         }
-        state.intervalIndex = next;
-        updateInterval();
-        savePrefs();
-        schedule();
         say(el.status, fmt(t.interval_set, speedParams()));
     }
 
@@ -292,6 +409,7 @@
     function setMode(mode, announce) {
         state.mode = mode;
         el.mode.value = mode;
+        syncProfileBox();
         render();
         savePrefs();
         if (announce) { say(el.status, fmt(t.mode_set, { mode: modeLabels[mode] })); }
@@ -302,43 +420,69 @@
         setMode(ids[(ids.indexOf(state.mode) + 1) % ids.length], true);
     }
 
+    // Liste des réglages de la famille du mode courant (préréglages puis réglages personnels).
+    function syncProfileBox() {
+        var family = L.familyOf(state.mode);
+        el.profileBox.hidden = !family;
+        if (!family) { return; }
+        var select = el.profile;
+        select.textContent = '';
+        var presets = document.createElement('optgroup');
+        presets.label = select.getAttribute('data-presets');
+        L.PRESET_IDS.forEach(function (id) {
+            if (L.BASES[id].family === family) { presets.appendChild(new Option(presetName(id), id)); }
+        });
+        select.appendChild(presets);
+        var mine = state.custom.filter(function (p) { return p.family === family; });
+        if (mine.length) {
+            var custom = document.createElement('optgroup');
+            custom.label = select.getAttribute('data-custom');
+            mine.forEach(function (p) { custom.appendChild(new Option(p.name || p.id, p.id)); });
+            select.appendChild(custom);
+        }
+        select.value = state.profile[family];
+        el.deleteBtn.disabled = !isCustom(profileById(select.value));
+    }
+
+    function setProfile(id, announce) {
+        var family = L.familyOf(state.mode);
+        if (!family || !profileById(id)) { return; }
+        state.profile[family] = id;
+        el.profile.value = id;
+        el.deleteBtn.disabled = !isCustom(profileById(id));
+        render();
+        savePrefs();
+        if (announce) { say(el.settingsStatus, fmt(t.profile_set, { name: profileById(id).name })); }
+    }
+
+    function settingsMessage(text) {
+        el.settingsMessage.textContent = text;
+        say(el.settingsStatus, text);
+    }
+
     // ---------------------------------------------------------------- plein écran
 
     function fullscreenElement() {
         return document.fullscreenElement || document.webkitFullscreenElement || null;
     }
 
+    // C'est la visionneuse (un <div>) qui passe en plein écran : ses boîtes de réglages y restent
+    // affichables, ce qui est impossible si le plein écran portait sur un <dialog> modal.
     function toggleFullscreen() {
         var exit = document.exitFullscreen || document.webkitExitFullscreen;
-        // Un <dialog> modal ne peut pas passer en plein écran (Chrome : « Dialog elements are invalid ») ;
-        // on met la page entière en plein écran, la boîte restant au-dessus (couche supérieure).
-        var root = document.documentElement;
-        var request = root.requestFullscreen || root.webkitRequestFullscreen;
+        var request = viewer.requestFullscreen || viewer.webkitRequestFullscreen;
         try {
             if (fullscreenElement()) {
                 if (exit) { exit.call(document); }
             } else if (request) {
-                var result = request.call(root);
+                var result = request.call(viewer);
                 if (result && result.catch) { result.catch(function () { /* refusé : sans effet */ }); }
             }
         } catch (e) { /* ignoré */ }
     }
 
-    // La page passe en plein écran APRÈS l'ouverture de la boîte : elle se retrouve alors au-dessus
-    // d'elle dans la couche supérieure. On rouvre la boîte (sans la « fermer » pour le reste du
-    // code) pour qu'elle repasse devant.
-    function raiseDialog() {
-        if (!dialog.open) { return; }
-        var focused = document.activeElement;
-        state.reopening++;
-        dialog.close();
-        dialog.showModal();
-        if (focused && dialog.contains(focused)) { focused.focus(); } else { dialog.focus(); }
-    }
-
     function updateFullscreenButton() {
         var on = !!fullscreenElement();
-        if (on) { raiseDialog(); }
         el.fullscreen.textContent = on ? el.fullscreen.getAttribute('data-exit') : labels.fullscreen;
         window.setTimeout(render, 50);
     }
@@ -352,7 +496,7 @@
 
     function wake(kind) {
         state.lastInput = kind;
-        dialog.classList.remove('is-idle');
+        viewer.classList.remove('is-idle');
         window.clearTimeout(idleTimer);
         idleTimer = window.setTimeout(onIdle, IDLE_MS);
     }
@@ -361,23 +505,42 @@
         if (state.selectOpen) { wake(state.lastInput); return; }
         if (controlsHaveFocus()) {
             if (state.lastInput === 'keyboard') { wake('keyboard'); return; } // jamais de focus clavier masqué
-            dialog.focus(); // focus souris : on le ramène sur la boîte avant de masquer
+            viewer.focus(); // focus souris : on le ramène sur la visionneuse avant de masquer
         }
-        dialog.classList.add('is-idle');
+        viewer.classList.add('is-idle');
     }
 
-    // ---------------------------------------------------------------- historique et ouverture
+    // ---------------------------------------------------------------- ouverture, fermeture, historique
+
+    function isOpen() { return !viewer.hidden; }
 
     function hashFor(photo) { return '#photo=' + encodeURIComponent(photo.path); }
 
     function updateHash(photo) {
-        if (!dialog.open) { return; }
+        if (!isOpen()) { return; }
         try { history.replaceState(history.state, '', hashFor(photo)); } catch (e) { /* ignoré */ }
     }
 
+    // Le reste de la page devient inerte (ni focus, ni lecteur d'écran) tant que la visionneuse est ouverte.
+    function setBackgroundInert(on) {
+        if (on) {
+            state.inerted = Array.prototype.filter.call(document.body.children, function (n) {
+                return n !== viewer && n.tagName !== 'SCRIPT' && !n.inert;
+            });
+            state.inerted.forEach(function (n) { n.inert = true; });
+        } else {
+            state.inerted.forEach(function (n) { n.inert = false; });
+            state.inerted = [];
+        }
+    }
+
     function openAt(index, pushState, kind) {
-        if (!dialog.open) {
-            dialog.showModal();
+        if (!isOpen()) {
+            state.opener = document.activeElement;
+            viewer.hidden = false;
+            document.documentElement.classList.add('has-viewer');
+            setBackgroundInert(true);
+            viewer.focus();
             if (pushState) {
                 try { history.pushState({ stereo3d: true }, '', hashFor(photos[index])); state.pushed = true; }
                 catch (e) { /* ignoré */ }
@@ -391,19 +554,28 @@
         show(index, false);
     }
 
-    function onClosed() {
-        if (state.reopening > 0) { state.reopening--; return; }
+    function closeViewer() {
+        if (!isOpen()) { return; }
+        if (el.settings.open) { el.settings.close(); }
+        if (el.calib.open) { el.calib.close(); }
         window.clearTimeout(playTimer);
         window.clearTimeout(idleTimer);
         state.playing = false;
         state.token++;
         if (fullscreenElement()) { toggleFullscreen(); }
+        viewer.hidden = true;
+        viewer.classList.remove('is-idle');
+        document.documentElement.classList.remove('has-viewer');
+        setBackgroundInert(false);
         if (state.pushed) {
             state.pushed = false;
             try { history.back(); } catch (e) { /* ignoré */ }
         } else if (location.hash.indexOf('#photo=') === 0) {
             try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignoré */ }
         }
+        var opener = state.opener;
+        state.opener = null;
+        if (opener && document.contains(opener) && typeof opener.focus === 'function') { opener.focus(); }
     }
 
     function indexFromHash() {
@@ -413,19 +585,49 @@
         return -1;
     }
 
-    // ---------------------------------------------------------------- événements
+    // ---------------------------------------------------------------- clavier
 
     function isTextTarget(target) {
         return target && (target.tagName === 'SELECT' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
     }
 
+    // Éléments atteignables au clavier dans la visionneuse (hors boîtes de réglages).
+    function focusables() {
+        var list = viewer.querySelectorAll('button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex="0"]');
+        return Array.prototype.filter.call(list, function (n) {
+            return !n.closest('dialog') && n.getClientRects().length > 0;
+        });
+    }
+
+    function trapTab(event) {
+        var list = focusables();
+        if (!list.length) { return; }
+        var first = list[0];
+        var last = list[list.length - 1];
+        var active = document.activeElement;
+        if (event.shiftKey && (active === first || active === viewer)) {
+            last.focus();
+            event.preventDefault();
+        } else if (!event.shiftKey && (active === last || !viewer.contains(active))) {
+            first.focus();
+            event.preventDefault();
+        }
+    }
+
     function onKeydown(event) {
         if (event.ctrlKey || event.altKey || event.metaKey) { return; }
+        // Les boîtes de réglages (<dialog>) gèrent seules leur clavier, Échap compris.
+        if (event.target.closest && event.target.closest('dialog')) { return; }
         wake('keyboard');
         var key = event.key;
         var target = event.target;
         var handled = true;
-        if ((key === 'ArrowLeft' || key === 'ArrowRight') && !isTextTarget(target)) {
+        if (key === 'Tab') {
+            trapTab(event);
+            return;
+        } else if (key === 'Escape') {
+            closeViewer();
+        } else if ((key === 'ArrowLeft' || key === 'ArrowRight') && !isTextTarget(target)) {
             go(key === 'ArrowRight' ? 1 : -1);
         } else if (key === 'Home' && !isTextTarget(target)) {
             show(0, true);
@@ -447,6 +649,202 @@
         if (handled) { event.preventDefault(); }
     }
 
+    // ---------------------------------------------------------------- boîte « Réglages »
+
+    function openSettings() {
+        if (state.playing) { setPlaying(false, false); } // pas de changement de photo derrière la boîte
+        el.mode.value = state.mode;
+        el.swap.checked = state.swap;
+        syncProfileBox();
+        el.settingsMessage.textContent = '';
+        el.settings.showModal();
+    }
+
+    function deleteCurrentProfile() {
+        var family = L.familyOf(state.mode);
+        var profile = family && profileById(state.profile[family]);
+        if (!isCustom(profile)) { return; }
+        state.custom = state.custom.filter(function (p) { return p.id !== profile.id; });
+        saveProfiles();
+        state.profile[family] = L.DEFAULT_PRESET[family];
+        syncProfileBox();
+        render();
+        savePrefs();
+        settingsMessage(fmt(t.profile_deleted, { name: profile.name }));
+        el.profile.focus();
+    }
+
+    function exportProfiles() {
+        if (!state.custom.length) { settingsMessage(t.export_none); return; }
+        var payload = JSON.stringify({ format: 'stereo3d-gallery-profiles', version: 1, profiles: state.custom }, null, 2);
+        var url = URL.createObjectURL(new Blob([payload], { type: 'application/json' }));
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = 'stereo3d-reglages-couleurs.json';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
+    function importProfiles(file) {
+        if (!file) { return; }
+        var reader = new FileReader();
+        reader.onerror = function () { settingsMessage(t.import_error); };
+        reader.onload = function () {
+            var added = 0;
+            try {
+                var parsed = JSON.parse(String(reader.result));
+                var list = Array.isArray(parsed) ? parsed : (parsed && parsed.profiles);
+                (Array.isArray(list) ? list : []).forEach(function (raw) {
+                    var profile = L.normalizeProfile(raw);
+                    if (!profile || state.custom.length >= MAX_CUSTOM_PROFILES) { return; }
+                    profile.id = newProfileId(); // jamais d'écrasement d'un réglage existant
+                    if (!profile.name) { profile.name = t.calib_default_name; }
+                    state.custom.push(profile);
+                    added++;
+                });
+            } catch (e) {
+                settingsMessage(t.import_error);
+                return;
+            }
+            if (!added) { settingsMessage(t.import_none); return; }
+            saveProfiles();
+            syncProfileBox();
+            settingsMessage(fmt(t.import_done, { n: added }));
+        };
+        reader.readAsText(file);
+    }
+
+    // ---------------------------------------------------------------- boîte « Calibrage »
+
+    var calib = { built: false, draft: null, start: null, test: 'ghostR', pattern: null, filter: null };
+    var SLIDERS = {
+        ghostR: { key: 'ghostR', id: 'calib-ghostR' }, gainL: { key: 'gainL', id: 'calib-gainL' },
+        ghostL: { key: 'ghostL', id: 'calib-ghostL' }, gainR: { key: 'gainR', id: 'calib-gainR' },
+        sat: { key: 'saturation', id: 'calib-sat' }
+    };
+    var PATTERN = { w: 600, h: 400, light: '#ffffff', bg: '#808080' };
+
+    function buildCalibScene() {
+        var defs = svgEl('defs');
+        calib.filter = makeAnaFilter('f-calib');
+        var clip = svgEl('clipPath', { id: 'c-calib' });
+        clip.appendChild(svgEl('rect', { x: 0, y: 0, width: PATTERN.w, height: PATTERN.h }));
+        defs.appendChild(calib.filter.node);
+        defs.appendChild(clip);
+        el.calibSvg.appendChild(defs);
+        var outer = svgEl('g', { 'clip-path': 'url(#c-calib)' });
+        var filtered = svgEl('g', { filter: 'url(#f-calib)' });
+        calib.pattern = svgEl('g');
+        filtered.appendChild(calib.pattern);
+        outer.appendChild(filtered);
+        el.calibSvg.appendChild(outer);
+        calib.built = true;
+    }
+
+    // Motif « côte à côte » : vue gauche dans [0, w], vue droite dans [w, 2w] ; le filtre les superpose.
+    function drawPattern() {
+        var g = calib.pattern;
+        g.textContent = '';
+        var w = PATTERN.w;
+        var h = PATTERN.h;
+        var rect = function (x, y, rw, rh, fill) {
+            g.appendChild(svgEl('rect', { x: x, y: y, width: rw, height: rh, fill: fill }));
+        };
+        rect(0, 0, w, h, PATTERN.bg);
+        rect(w, 0, w, h, PATTERN.bg);
+        var square = function (offsetX) { rect(offsetX + 200, 100, 200, 200, PATTERN.light); };
+        if (calib.test === 'ghostR') {
+            square(0);                         // carré dans l'image de gauche seulement
+        } else if (calib.test === 'ghostL') {
+            square(w);                         // carré dans l'image de droite seulement
+        } else {
+            [['#303030', 40], ['#a0a0a0', 220], ['#e0e0e0', 400]].forEach(function (s) {
+                [0, w].forEach(function (o) { rect(o + s[1], 130, 140, 140, s[0]); });
+            });
+        }
+    }
+
+    function renderCalibration() {
+        calib.filter.update(
+            L.buildMatrices(calib.draft),
+            { x: 0, y: 0, w: PATTERN.w * 2, h: PATTERN.h },
+            { dx: -PATTERN.w, dy: 0 }
+        );
+        Object.keys(SLIDERS).forEach(function (name) {
+            var input = $(SLIDERS[name].id);
+            var value = calib.draft[SLIDERS[name].key];
+            var text = Math.round(value * 100) + ' %';
+            input.value = value;
+            input.setAttribute('aria-valuetext', text);
+            input.closest('.calib__row').querySelector('.calib__value').textContent = text;
+        });
+    }
+
+    function syncCalibTest() {
+        calib.test = (document.querySelector('input[name="calib-test"]:checked') || {}).value || 'ghostR';
+        Array.prototype.forEach.call(el.calib.querySelectorAll('.calib__row'), function (row) {
+            row.hidden = row.getAttribute('data-tests').split(' ').indexOf(calib.test) < 0;
+        });
+        el.calibInstruction.textContent = t['calib_instr_' + calib.test];
+        drawPattern();
+    }
+
+    function openCalibration() {
+        var base = currentProfile();
+        var family = base.family;
+        calib.start = base;
+        calib.draft = L.normalizeProfile({
+            id: 'draft', name: isCustom(base) ? base.name : t.calib_default_name, base: base.base,
+            gainL: base.gainL, gainR: base.gainR, ghostL: base.ghostL, ghostR: base.ghostR, saturation: base.saturation
+        });
+        if (!calib.built) { buildCalibScene(); }
+        Array.prototype.forEach.call(el.calib.querySelectorAll('.calib__color'), function (span) {
+            span.textContent = t['color_' + family + '_' + span.getAttribute('data-eye')] || '';
+        });
+        el.calibName.value = calib.draft.name;
+        el.calibMessage.textContent = '';
+        syncCalibTest();
+        renderCalibration();
+        el.calib.showModal();
+    }
+
+    function resetCalibration() {
+        var base = calib.start;
+        ['gainL', 'gainR', 'ghostL', 'ghostR', 'saturation'].forEach(function (k) { calib.draft[k] = base[k]; });
+        renderCalibration();
+    }
+
+    function saveCalibration() {
+        var name = el.calibName.value.replace(/\s+/g, ' ').trim();
+        if (!name) {
+            el.calibMessage.textContent = t.profile_need_name;
+            el.calibName.focus();
+            return;
+        }
+        var existing = isCustom(calib.start) && calib.start.name === name ? calib.start : null;
+        if (!existing && state.custom.length >= MAX_CUSTOM_PROFILES) {
+            el.calibMessage.textContent = t.profile_limit;
+            return;
+        }
+        var saved = L.normalizeProfile({
+            id: existing ? existing.id : newProfileId(), name: name, base: calib.draft.base,
+            gainL: calib.draft.gainL, gainR: calib.draft.gainR, ghostL: calib.draft.ghostL,
+            ghostR: calib.draft.ghostR, saturation: calib.draft.saturation
+        });
+        state.custom = state.custom.filter(function (p) { return p.id !== saved.id; }).concat([saved]);
+        saveProfiles();
+        state.profile[saved.family] = saved.id;
+        savePrefs();
+        syncProfileBox();
+        render();
+        el.calib.close();
+        settingsMessage(fmt(t.profile_saved, { name: name }));
+    }
+
+    // ---------------------------------------------------------------- initialisation
+
     var started = false;
 
     function init() {
@@ -467,42 +865,67 @@
             });
         });
 
-        el.close.addEventListener('click', function () { dialog.close(); });
+        el.close.addEventListener('click', closeViewer);
         el.prev.addEventListener('click', function () { go(-1); });
         el.next.addEventListener('click', function () { go(1); });
         el.play.addEventListener('click', function () { setPlaying(!state.playing, true); });
         el.slower.addEventListener('click', function () { changeSpeed(false); });
         el.faster.addEventListener('click', function () { changeSpeed(true); });
         el.fullscreen.addEventListener('click', toggleFullscreen);
-        el.mode.addEventListener('change', function () {
-            setMode(el.mode.value, true);
-            state.selectOpen = false;
-            if (state.lastInput === 'mouse') { dialog.focus(); }
-        });
-        el.mode.addEventListener('pointerdown', function () { state.selectOpen = true; });
-        el.mode.addEventListener('blur', function () { state.selectOpen = false; });
+        el.settingsBtn.addEventListener('click', openSettings);
+
+        // réglages
+        el.mode.addEventListener('change', function () { setMode(el.mode.value, true); });
         el.swap.addEventListener('change', function () {
             state.swap = el.swap.checked;
             render();
             savePrefs();
-            say(el.status, state.swap ? t.swap_on : t.swap_off);
+            say(el.settingsStatus, state.swap ? t.swap_on : t.swap_off);
+        });
+        el.profile.addEventListener('change', function () { setProfile(el.profile.value, true); });
+        el.settingsClose.addEventListener('click', function () { el.settings.close(); });
+        el.calibrateBtn.addEventListener('click', openCalibration);
+        el.deleteBtn.addEventListener('click', deleteCurrentProfile);
+        el.exportBtn.addEventListener('click', exportProfiles);
+        el.importBtn.addEventListener('click', function () { el.importFile.click(); });
+        el.importFile.addEventListener('change', function () {
+            importProfiles(el.importFile.files && el.importFile.files[0]);
+            el.importFile.value = '';
         });
 
-        dialog.addEventListener('keydown', onKeydown);
-        dialog.addEventListener('close', onClosed);
-        dialog.addEventListener('pointermove', function () { wake('mouse'); });
-        dialog.addEventListener('pointerdown', function (event) {
+        // calibrage
+        Object.keys(SLIDERS).forEach(function (name) {
+            $(SLIDERS[name].id).addEventListener('input', function (event) {
+                calib.draft[SLIDERS[name].key] = parseFloat(event.target.value);
+                calib.draft = L.normalizeProfile(calib.draft);
+                renderCalibration();
+            });
+        });
+        Array.prototype.forEach.call(document.querySelectorAll('input[name="calib-test"]'), function (radio) {
+            radio.addEventListener('change', syncCalibTest);
+        });
+        el.calibSave.addEventListener('click', saveCalibration);
+        el.calibCancel.addEventListener('click', function () { el.calib.close(); });
+        el.calibReset.addEventListener('click', resetCalibration);
+        el.calibName.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') { event.preventDefault(); saveCalibration(); }
+        });
+
+        viewer.addEventListener('keydown', onKeydown);
+        viewer.addEventListener('pointermove', function () { wake('mouse'); });
+        viewer.addEventListener('pointerdown', function (event) {
             wake(event.pointerType === 'touch' ? 'touch' : 'mouse');
             swipe.start(event);
         });
-        dialog.addEventListener('pointerup', swipe.end);
-        dialog.addEventListener('focusin', function () {
+        viewer.addEventListener('pointerup', swipe.end);
+        viewer.addEventListener('focusin', function () {
             if (state.lastInput === 'keyboard') { wake('keyboard'); }
         });
+        el.top.addEventListener('pointerdown', function () { state.selectOpen = false; });
         document.addEventListener('fullscreenchange', updateFullscreenButton);
         document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
         window.addEventListener('popstate', function () {
-            if (dialog.open) { state.pushed = false; dialog.close(); return; }
+            if (isOpen()) { state.pushed = false; closeViewer(); return; }
             var i = indexFromHash();
             if (i >= 0) { openAt(i, false); }
         });
@@ -521,7 +944,7 @@
         var origin = null;
         return {
             start: function (event) {
-                origin = event.pointerType === 'mouse' ? null : { x: event.clientX, y: event.clientY };
+                origin = event.pointerType === 'mouse' || event.target.closest('dialog') ? null : { x: event.clientX, y: event.clientY };
             },
             end: function (event) {
                 if (!origin) { return; }

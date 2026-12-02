@@ -83,7 +83,7 @@ foreach ($modes as $mode) {
 </main>
 
 <?php if ($photos !== []) : ?>
-<dialog id="viewer" class="viewer" aria-labelledby="viewer-title" aria-describedby="viewer-help" tabindex="-1">
+<div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-labelledby="viewer-title" aria-describedby="viewer-help" tabindex="-1" hidden>
     <div class="viewer__inner" role="region" aria-roledescription="<?= $e($t['viewer_carousel']) ?>" aria-label="<?= $e($t['viewer_label']) ?>">
         <div id="viewer-stage" class="viewer__stage" role="group" aria-roledescription="<?= $e($t['viewer_slide']) ?>">
             <svg id="viewer-svg" class="viewer__svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="viewer-alt">
@@ -95,19 +95,7 @@ foreach ($modes as $mode) {
         <div id="viewer-top" class="viewer__bar viewer__bar--top">
             <button type="button" id="viewer-close" class="btn"><?= $e($t['close']) ?></button>
             <h2 id="viewer-title" class="viewer__title"></h2>
-            <div class="viewer__field">
-                <label for="viewer-mode"><?= $e($t['mode']) ?></label>
-                <select id="viewer-mode">
-                    <?php foreach ($groups as $group => $ids) : ?>
-                        <optgroup label="<?= $e($t['group_' . $group]) ?>">
-                            <?php foreach ($ids as $id) : ?>
-                                <option value="<?= $e($id) ?>"><?= $e($t['mode_' . $id]) ?></option>
-                            <?php endforeach; ?>
-                        </optgroup>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <label class="viewer__check"><input type="checkbox" id="viewer-swap"> <?= $e($t['swap']) ?></label>
+            <button type="button" id="viewer-settings" class="btn" aria-haspopup="dialog"><?= $e($t['settings']) ?></button>
             <button type="button" id="viewer-fullscreen" class="btn" data-exit="<?= $e($t['exit_fullscreen']) ?>"><?= $e($t['fullscreen']) ?></button>
         </div>
 
@@ -126,7 +114,88 @@ foreach ($modes as $mode) {
         <div id="viewer-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
         <div id="viewer-status" class="sr-only" role="status"></div>
     </div>
-</dialog>
+
+    <dialog id="settings" class="panel panel--side" aria-labelledby="settings-title">
+        <h2 id="settings-title"><?= $e($t['settings_title']) ?></h2>
+        <div class="panel__row">
+            <label for="settings-mode"><?= $e($t['mode']) ?></label>
+            <select id="settings-mode">
+                <?php foreach ($groups as $group => $ids) : ?>
+                    <optgroup label="<?= $e($t['group_' . $group]) ?>">
+                        <?php foreach ($ids as $id) : ?>
+                            <option value="<?= $e($id) ?>"><?= $e($t['mode_' . $id]) ?></option>
+                        <?php endforeach; ?>
+                    </optgroup>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <label class="panel__check"><input type="checkbox" id="settings-swap"> <?= $e($t['swap']) ?></label>
+
+        <fieldset id="settings-profile-box" class="panel__box" hidden>
+            <legend><?= $e($t['profile']) ?></legend>
+            <div class="panel__row">
+                <label for="settings-profile" class="sr-only"><?= $e($t['profile']) ?></label>
+                <select id="settings-profile" data-presets="<?= $e($t['profile_presets']) ?>" data-custom="<?= $e($t['profile_custom']) ?>"></select>
+            </div>
+            <div class="panel__buttons">
+                <button type="button" id="settings-calibrate" class="btn" aria-haspopup="dialog"><?= $e($t['calibrate']) ?></button>
+                <button type="button" id="settings-delete" class="btn" disabled><?= $e($t['delete_profile']) ?></button>
+                <button type="button" id="settings-export" class="btn"><?= $e($t['export_profiles']) ?></button>
+                <button type="button" id="settings-import" class="btn"><?= $e($t['import_profiles']) ?></button>
+                <input type="file" id="settings-import-file" accept="application/json,.json" hidden>
+            </div>
+            <p class="panel__hint"><?= $e($t['profile_hint']) ?></p>
+        </fieldset>
+
+        <div id="settings-status" class="sr-only" role="status"></div>
+        <p class="panel__status" id="settings-message" aria-hidden="true"></p>
+        <div class="panel__buttons panel__buttons--end">
+            <button type="button" id="settings-close" class="btn"><?= $e($t['close']) ?></button>
+        </div>
+    </dialog>
+
+    <dialog id="calib" class="panel panel--wide" aria-labelledby="calib-title">
+        <h2 id="calib-title"><?= $e($t['calib_title']) ?></h2>
+        <p><?= $e($t['calib_intro']) ?></p>
+        <div class="calib__layout">
+            <svg id="calib-svg" class="calib__svg" viewBox="0 0 600 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="<?= $e($t['calib_pattern']) ?>"></svg>
+            <div class="calib__controls">
+                <fieldset class="panel__box">
+                    <legend><?= $e($t['calib_test']) ?></legend>
+                    <?php foreach (['ghostR', 'ghostL', 'gray'] as $i => $test) : ?>
+                        <label class="panel__check"><input type="radio" name="calib-test" value="<?= $test ?>"<?= $i === 0 ? ' checked' : '' ?>> <?= $e($t['calib_test_' . $test]) ?></label>
+                    <?php endforeach; ?>
+                </fieldset>
+                <p id="calib-instruction" class="calib__instruction"></p>
+                <?php
+                $sliders = [
+                    ['ghostR', 'calib_ghostR', 0, 0.6, 'right', 'ghostR'],
+                    ['gainL', 'calib_gainL', 0.4, 1.6, 'left', 'ghostR gray'],
+                    ['ghostL', 'calib_ghostL', 0, 0.6, 'left', 'ghostL'],
+                    ['gainR', 'calib_gainR', 0.4, 1.6, 'right', 'ghostL gray'],
+                    ['sat', 'calib_sat', 0, 1, '', 'gray'],
+                ];
+                foreach ($sliders as [$id, $key, $min, $max, $eye, $tests]) : ?>
+                    <div class="calib__row" data-tests="<?= $tests ?>">
+                        <label for="calib-<?= $id ?>"><?= $e($t[$key]) ?><?php if ($eye !== '') : ?> <span class="calib__color" data-eye="<?= $eye ?>"></span><?php endif; ?></label>
+                        <input type="range" id="calib-<?= $id ?>" min="<?= $min ?>" max="<?= $max ?>" step="0.01">
+                        <span class="calib__value" aria-hidden="true"></span>
+                    </div>
+                <?php endforeach; ?>
+                <p id="calib-message" class="panel__status" role="status"></p>
+            </div>
+        </div>
+        <div class="panel__buttons panel__buttons--end calib__footer">
+            <div class="calib__name">
+                <label for="calib-name"><?= $e($t['calib_name']) ?></label>
+                <input type="text" id="calib-name" maxlength="40" autocomplete="off">
+            </div>
+            <button type="button" id="calib-reset" class="btn"><?= $e($t['calib_reset']) ?></button>
+            <button type="button" id="calib-cancel" class="btn"><?= $e($t['calib_cancel']) ?></button>
+            <button type="button" id="calib-save" class="btn btn--primary"><?= $e($t['calib_save']) ?></button>
+        </div>
+    </dialog>
+</div>
 <script type="application/json" id="gallery-data"><?= $json ?></script>
 <?php endif; ?>
 </body>
