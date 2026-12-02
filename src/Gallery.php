@@ -115,9 +115,13 @@ final class Gallery
             if ($size === false) {
                 continue;
             }
+            [$w, $h] = [(int) $size[0], (int) $size[1]];
+            if ($size[2] === IMAGETYPE_JPEG) { // dimensions affichées : orientation EXIF appliquée
+                [$w, $h] = Exif::orientedSize($w, $h, Exif::orientation($real));
+            }
             $photos[] = new Photo(
                 $name, $path, $real, StereoLayout::fromFilename($name),
-                (int) filemtime($real), (int) $size[0], (int) $size[1]
+                (int) filemtime($real), $w, $h
             );
         }
         return ['folders' => $folders, 'photos' => $photos];

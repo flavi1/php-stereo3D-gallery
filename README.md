@@ -71,7 +71,7 @@ python3 tests/e2e/run.py               # Playwright + Chrome : modes, pixels des
 
 ## Limites
 
-Photos seulement (pas de vidéo), pas de MPO/.jps, vignettes GD uniquement (pas d'Imagick), orientation EXIF ignorée. Le calibrage se fait à l'œil nu : il corrige les couleurs, pas la profondeur.
+Photos seulement (pas de vidéo), pas de MPO/.jps, vignettes GD uniquement (pas d'Imagick), orientation EXIF lue pour les JPEG (photos de téléphone prises en portrait : vignettes et dimensions), HEIC non géré. Le calibrage se fait à l'œil nu : il corrige les couleurs, pas la profondeur.
 
 ## Licence
 

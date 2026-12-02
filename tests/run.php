@@ -8,6 +8,7 @@ declare(strict_types=1);
  */
 
 use Stereo3DGallery\App;
+use Stereo3DGallery\Exif;
 use Stereo3DGallery\Gallery;
 use Stereo3DGallery\Photo;
 use Stereo3DGallery\StereoLayout;
@@ -53,6 +54,16 @@ function makeImage(string $path, int $w, int $h, string $format = 'jpg'): void
     imagefilledrectangle($im, intdiv($w, 2) + 1, 0, $w, $h, (int) imagecolorallocate($im, 30, 30, 200));
     $format === 'png' ? imagepng($im, $path) : imagejpeg($im, $path);
     imagedestroy($im);
+}
+
+/** JPEG GD auquel on ajoute un en-tête EXIF contenant seulement l'étiquette d'orientation. */
+function withOrientation(string $jpeg, int $orientation, bool $bigEndian = false): string
+{
+    $tiff = $bigEndian
+        ? "MM\x00\x2A\x00\x00\x00\x08" . pack('n', 1) . pack('nnN', 0x0112, 3, 1) . pack('n', $orientation) . "\x00\x00" . pack('N', 0)
+        : "II\x2A\x00\x08\x00\x00\x00" . pack('v', 1) . pack('vvV', 0x0112, 3, 1) . pack('v', $orientation) . "\x00\x00" . pack('V', 0);
+    $payload = "Exif\0\0" . $tiff;
+    return substr($jpeg, 0, 2) . "\xFF\xE1" . pack('n', strlen($payload) + 2) . $payload . substr($jpeg, 2);
 }
 
 function removeTree(string $dir): void
@@ -170,6 +181,71 @@ check($t->ensure($src, StereoLayout::HalfSbs) !== $thumb, 'modifier la photo inv
 same(null, $t->ensure("$root/fake.jpg", StereoLayout::Mono), 'fichier non décodable : null');
 $tmp = array_filter(array_map('strval', iterator_to_array(new RecursiveIteratorIterator(new RecursiveDirectoryIterator($cache, FilesystemIterator::SKIP_DOTS)), false)), static fn (string $f) => !str_ends_with($f, '.jpg'));
 same([], array_values($tmp), 'aucun fichier temporaire oublié');
+
+// ---------------------------------------------------------------------------
+section('Exif : orientation des photos de téléphone (Android, iPhone)');
+$gd = imagecreatetruecolor(60, 30); // 60x30 : coin haut-gauche rouge, haut-droit vert, bas-gauche bleu, reste gris
+imagefilledrectangle($gd, 0, 0, 59, 29, (int) imagecolorallocate($gd, 128, 128, 128));
+imagefilledrectangle($gd, 0, 0, 19, 9, (int) imagecolorallocate($gd, 255, 0, 0));
+imagefilledrectangle($gd, 40, 0, 59, 9, (int) imagecolorallocate($gd, 0, 255, 0));
+imagefilledrectangle($gd, 0, 20, 19, 29, (int) imagecolorallocate($gd, 0, 0, 255));
+ob_start();
+imagejpeg($gd, null, 100);
+$plain = (string) ob_get_clean();
+same(1, Exif::orientationFromJpeg($plain), 'JPEG sans EXIF : orientation 1');
+same(1, Exif::orientationFromJpeg('pas un jpeg'), 'données quelconques : 1');
+same(1, Exif::orientationFromJpeg(substr(withOrientation($plain, 6), 0, 14)), 'EXIF tronqué : 1');
+same(1, Exif::orientationFromJpeg(withOrientation($plain, 9)), 'valeur hors 1-8 : 1');
+same([20, 60], Exif::orientedSize(60, 20, 6), 'dimensions tournées pour 5 à 8');
+same([60, 20], Exif::orientedSize(60, 20, 3), 'dimensions inchangées pour 1 à 4');
+
+// Où se trouve le pixel (sx, sy) d'une image stockée W×H une fois affichée (table de la norme EXIF).
+$display = static fn (int $o, int $sx, int $sy, int $W, int $H): array => match ($o) {
+    1 => [$sx, $sy], 2 => [$W - 1 - $sx, $sy], 3 => [$W - 1 - $sx, $H - 1 - $sy], 4 => [$sx, $H - 1 - $sy],
+    5 => [$sy, $sx], 6 => [$H - 1 - $sy, $sx], 7 => [$H - 1 - $sy, $W - 1 - $sx], 8 => [$sy, $W - 1 - $sx],
+};
+$marks = ['rouge' => [10, 5], 'vert' => [50, 5], 'bleu' => [10, 25]];
+$colorOf = static function (int $rgb): string {
+    [$r, $g, $b] = [($rgb >> 16) & 255, ($rgb >> 8) & 255, $rgb & 255];
+    return $r > 200 && $g < 60 && $b < 60 ? 'rouge' : ($g > 200 && $r < 60 && $b < 60 ? 'vert' : ($b > 200 && $r < 60 && $g < 60 ? 'bleu' : 'autre'));
+};
+$orientDir = tempDir();
+$orientCache = tempDir();
+foreach ([1, 2, 3, 4, 5, 6, 7, 8] as $o) {
+    foreach ([false, true] as $big) {
+        $bytes = withOrientation($plain, $o, $big);
+        same($o, Exif::orientationFromJpeg($bytes), "orientation $o lue (" . ($big ? 'gros' : 'petit') . '-boutiste)');
+    }
+    file_put_contents("$orientDir/o$o.jpg", withOrientation($plain, $o));
+    [$dw, $dh] = Exif::orientedSize(60, 30, $o);
+    $im = Exif::apply(imagecreatefromstring($plain), $o);
+    same([$dw, $dh], [imagesx($im), imagesy($im)], "apply($o) : dimensions {$dw}×{$dh}");
+    $ok = true;
+    foreach ($marks as $name => [$sx, $sy]) {
+        [$x, $y] = $display($o, $sx, $sy, 60, 30);
+        $ok = $ok && $colorOf(imagecolorat($im, $x, $y)) === $name;
+    }
+    check($ok, "apply($o) : les repères rouge, vert et bleu arrivent là où la norme EXIF les place");
+    imagedestroy($im);
+}
+$list = (new Gallery($orientDir))->listing('');
+$dims = [];
+foreach ($list['photos'] as $p) {
+    $dims[$p->name] = [$p->width, $p->height];
+}
+same([60, 30], $dims['o3.jpg'] ?? null, 'listing : photo à l’endroit 60×30');
+same([30, 60], $dims['o6.jpg'] ?? null, 'listing : photo portrait (orientation 6) annoncée 30×60');
+$thumbs = new Thumbnailer($orientCache, 300, 300);
+$t6 = $thumbs->ensure("$orientDir/o6.jpg", StereoLayout::Mono);
+$info = getimagesize((string) $t6);
+same([150, 300], [$info[0], $info[1]], 'vignette d’une photo portrait : proportions portrait, pas couchée');
+$im = imagecreatefromjpeg((string) $t6);
+$near = static fn (int $x, int $y): string => $colorOf(imagecolorat($im, (int) ($x * 150 / 30), (int) ($y * 300 / 60)));
+same('rouge', $near(24, 10), 'vignette orientation 6 : le rouge (haut-gauche stocké) est en haut à droite');
+same('vert', $near(24, 50), 'vignette orientation 6 : le vert est en bas à droite');
+same('bleu', $near(6, 10), 'vignette orientation 6 : le bleu est en haut à gauche');
+removeTree($orientDir);
+removeTree($orientCache);
 
 // ---------------------------------------------------------------------------
 section('App : réponses HTTP');

@@ -8,12 +8,14 @@ namespace Stereo3DGallery;
  * Vignettes en cache. Pour une photo stéréo, la vignette est la vue gauche, remise au bon
  * rapport d'aspect (une vue « demi-largeur » est anamorphosée dans le fichier source).
  *
+ * L'orientation EXIF (photos de téléphone prises en portrait) est appliquée avant tout.
+ *
  * Le nom du fichier de cache contient chemin, date de modification, taille et disposition :
  * modifier la photo invalide automatiquement sa vignette.
  */
 final class Thumbnailer
 {
-    private const VERSION = 'v1';
+    private const VERSION = 'v2'; // v2 : orientation EXIF appliquée
 
     public function __construct(
         private string $cacheDir,
@@ -70,6 +72,11 @@ final class Thumbnailer
         };
         if ($source === false) {
             return null;
+        }
+        $orientation = $type === IMAGETYPE_JPEG ? Exif::orientation($file) : 1;
+        if ($orientation !== 1) {
+            $source = Exif::apply($source, $orientation);
+            [$w, $h] = Exif::orientedSize($w, $h, $orientation);
         }
         [$rect] = $layout->leftEye($w, $h);
         [$tw, $th] = self::targetSize($layout, $w, $h, $this->maxWidth, $this->maxHeight);
