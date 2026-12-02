@@ -184,14 +184,14 @@ check(($r->headers['X-Content-Type-Options'] ?? '') === 'nosniff', 'nosniff');
 
 $r = App::respond(['dir' => '2026/11/30'], $server, $root, $opts);
 same(200, $r->status, 'dossier de photos 200');
-check(str_contains($r->body, '<dialog id="viewer"') && str_contains($r->body, 'id="gallery-data"'), 'visionneuse et données présentes');
+check(str_contains($r->body, 'id="viewer" class="viewer" role="dialog" aria-modal="true"') && str_contains($r->body, 'id="gallery-data"'), 'visionneuse et données présentes');
 check(str_contains($r->body, 'href="/photos/2026/11/30/11_41_52.3D.HSBS.jpg"'), 'lien vers l’image d’origine relatif au script');
 check(str_contains($r->body, 'aria-current="page"'), 'fil d’Ariane : page courante');
 check(substr_count($r->body, 'class="thumb"') === 3 && substr_count($r->body, 'class="badge"') === 1, '3 vignettes dont une avec badge 3D');
 preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', $r->body, $m);
 $data = json_decode($m[1], true, 512, JSON_THROW_ON_ERROR);
 same('hsbs', $data['photos'][1]['layout'], 'JSON : disposition');
-check(isset($data['i18n']['photo_of'], $data['i18n']['interval'], $data['modeLabels']['ana-dubois']), 'JSON : textes du visualiseur');
+check(isset($data['i18n']['photo_of'], $data['i18n']['interval'], $data['modeLabels']['ana-rc'], $data['i18n']['preset_rc-dubois']), 'JSON : textes du visualiseur');
 
 same(404, App::respond(['dir' => '../'], $server, $root, $opts)->status, 'dir hors racine : 404');
 same(404, App::respond(['dir' => 'inexistant'], $server, $root, $opts)->status, 'dir inconnu : 404');

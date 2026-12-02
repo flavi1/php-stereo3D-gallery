@@ -25,6 +25,20 @@ ROOT = Path(__file__).resolve().parents[2]
 VIEW = {"width": 1280, "height": 720}
 
 
+BANDS_LEFT = [(255, 255, 255), (255, 0, 0), (128, 128, 128), (0, 0, 255)]
+BANDS_RIGHT = [(255, 255, 255), (0, 255, 255), (128, 128, 128), (255, 255, 0)]
+DUBOIS_LEFT = [0.437, 0.449, 0.164, -0.062, -0.062, -0.024, -0.048, -0.05, -0.017]
+DUBOIS_RIGHT = [-0.011, -0.032, -0.007, 0.377, 0.761, 0.009, -0.026, -0.093, 1.234]
+
+
+def dubois(left, right):
+    out = []
+    for row in range(3):
+        v = sum(DUBOIS_LEFT[row * 3 + k] * left[k] / 255 for k in range(3)) + sum(DUBOIS_RIGHT[row * 3 + k] * right[k] / 255 for k in range(3))
+        out.append(round(max(0, min(1, v)) * 255))
+    return out
+
+
 def eye(shift: int, size=(480, 540)) -> Image.Image:
     im = Image.new("RGB", size, (30, 40, 60))
     d = ImageDraw.Draw(im)
@@ -47,6 +61,14 @@ def make_gallery(base: Path) -> None:
     tab.paste(eye(-5, (480, 270)).resize((960, 270)), (0, 0))
     tab.paste(eye(5, (480, 270)).resize((960, 270)), (0, 270))
     tab.save(base / "2026/11/30/11_42_10.3D.HTAB.jpg")
+    # bandes de couleurs exactes (gauche | droite) pour vérifier les pixels des anaglyphes
+    (base / "couleurs").mkdir()
+    bands = Image.new("RGB", (400, 200))
+    draw = ImageDraw.Draw(bands)
+    for i, (left, right) in enumerate(zip(BANDS_LEFT, BANDS_RIGHT)):
+        draw.rectangle((i * 50, 0, i * 50 + 49, 199), fill=left)
+        draw.rectangle((200 + i * 50, 0, 200 + i * 50 + 49, 199), fill=right)
+    bands.save(base / "couleurs/10_00_00.3D.HSBS.png")
     (base / "notes.txt").write_text("pas une image\n")
     (base / ".prive").mkdir()
     mono.save(base / ".prive/cache.jpg")
@@ -126,12 +148,73 @@ def eye_info(page, side: str) -> dict:
                 hidden: g.getAttribute('display') === 'none',
                 x: parseFloat(crop.getAttribute('x')), y: parseFloat(crop.getAttribute('y')),
                 w: parseFloat(crop.getAttribute('width')), h: parseFloat(crop.getAttribute('height')),
-                viewBox: crop.getAttribute('viewBox'), filter: g.getAttribute('filter'),
-                blend: g.classList.contains('eye--blend'),
+                viewBox: crop.getAttribute('viewBox'),
             };
         }""",
         side,
     )
+
+
+def ana_info(page) -> dict:
+    return page.evaluate(
+        """() => {
+            const g = document.querySelector('#viewer-svg .ana');
+            const img = g.querySelector('image');
+            const f = document.getElementById('f-ana');
+            const clip = document.querySelector('#c-ana rect');
+            const n = (e, a) => parseFloat(e.getAttribute(a));
+            return {
+                hidden: g.getAttribute('display') === 'none',
+                imgW: n(img, 'width'), imgH: n(img, 'height'), imgX: n(img, 'x'),
+                clipW: n(clip, 'width'), clipH: n(clip, 'height'),
+                dx: n(f.querySelector('feOffset'), 'dx'), dy: n(f.querySelector('feOffset'), 'dy'),
+                regionW: n(f, 'width'),
+                matrices: f.querySelectorAll('feColorMatrix').length,
+                eyesHidden: ['left', 'right'].every(s => document.querySelector('.eye--' + s).getAttribute('display') === 'none'),
+            };
+        }"""
+    )
+
+
+def viewer_open(page) -> bool:
+    return page.evaluate("!document.getElementById('viewer').hidden")
+
+
+def open_settings(page) -> None:
+    page.mouse.move(400, 300)
+    page.click("#viewer-settings")
+    page.wait_for_function("document.getElementById('settings').open")
+
+
+def close_settings(page) -> None:
+    page.click("#settings-close")
+    page.wait_for_function("!document.getElementById('settings').open")
+
+
+def set_mode(page, mode: str) -> None:
+    open_settings(page)
+    page.select_option("#settings-mode", mode)
+    close_settings(page)
+
+
+def set_profile(page, profile_id: str) -> None:
+    open_settings(page)
+    page.select_option("#settings-profile", profile_id)
+    close_settings(page)
+
+
+def pixels(page, y: int = 360) -> list:
+    """Couleurs au centre des quatre bandes (galerie « couleurs », photo 3D HSBS à 1280x720)."""
+    from PIL import Image as PILImage
+    import io
+
+    page.wait_for_timeout(250)
+    im = PILImage.open(io.BytesIO(page.screenshot())).convert("RGB")
+    return [im.getpixel((160 + 320 * i, y)) for i in range(4)]
+
+
+def close_to(got, expected, tol=3) -> bool:
+    return all(abs(a - b) <= tol for a, b in zip(got, expected))
 
 
 def run_checks(page, c: Checker, args, base: str) -> None:
@@ -143,6 +226,14 @@ def run_checks(page, c: Checker, args, base: str) -> None:
         if shots:
             page.screenshot(path=str(shots / f"{name}.png"))
 
+    def axe(label: str, selector: str | None) -> None:
+        if args.axe and Path(args.axe).is_file():
+            if page.evaluate("typeof axe") == "undefined":  # la navigation a effacé axe
+                page.evaluate(Path(args.axe).read_text())
+            target = f"document.querySelector('{selector}')" if selector else "document"
+            res = page.evaluate("async () => (await axe.run(" + target + ", {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa','best-practice']})).violations.map(v => v.id + ': ' + v.nodes.length)")
+            c.check(res == [], f"axe ({label}) : {res}")
+
     print("Page de galerie")
     c.check(page.locator("a.skip-link").count() == 1, "lien d'évitement présent")
     c.check(page.locator("main#main").count() == 1 and page.locator("h1").count() == 1, "un <main> et un <h1>")
@@ -151,64 +242,96 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     n = thumbs.count()
     c.check(n >= 1, f"{n} vignette(s)")
     c.check(all(page.locator("a.thumb img").nth(i).get_attribute("alt") for i in range(n)), "chaque vignette a un texte alternatif")
-    c.check(page.locator("dialog#viewer").evaluate("d => !d.open"), "visionneuse fermée au départ")
+    c.check(not viewer_open(page), "visionneuse fermée au départ")
     if args.axe and Path(args.axe).is_file():
         page.evaluate(Path(args.axe).read_text())  # évaluation via CDP : la CSP de la page n'est pas contournée pour le reste
-        res = page.evaluate("async () => (await axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa','best-practice']})).violations.map(v => v.id + ': ' + v.nodes.length)")
-        c.check(res == [], f"axe (page de galerie) : {res}")
+    axe("page de galerie", None)
 
     print("Ouverture de la visionneuse")
     thumbs.first.click()
-    page.wait_for_function("document.querySelector('#viewer').open")
+    page.wait_for_function("!document.querySelector('#viewer').hidden")
     page.wait_for_function("!document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
     c.check(page.evaluate("document.querySelector('#viewer-svg').tagName.toLowerCase()") == "svg", "rendu SVG")
     c.check(page.locator("canvas").count() == 0, "aucun <canvas>")
+    c.check(page.locator("dialog#viewer").count() == 0, "la visionneuse n'est pas un <dialog> natif")
+    c.check(page.get_attribute("#viewer", "role") == "dialog" and page.get_attribute("#viewer", "aria-modal") == "true", "role=dialog et aria-modal")
+    c.check(page.get_attribute("#viewer", "aria-labelledby") == "viewer-title", "boîte nommée par son titre")
+    c.check(page.evaluate("document.querySelector('main').inert && document.querySelector('header').inert && document.querySelector('.skip-link').inert"), "le reste de la page est inerte")
     c.check("#photo=" in page.url, "adresse partageable (#photo=…)")
     c.check(page.get_attribute("#viewer-stage", "aria-label").startswith("Photo 1 sur"), "diapositive nommée « Photo 1 sur … »")
-    c.check(page.get_attribute("#viewer-alt", "id") == "viewer-alt" and page.inner_text("#viewer-title").startswith("Photo 1"), "titre de la boîte de dialogue")
+    c.check(page.inner_text("#viewer-title").startswith("Photo 1"), "titre de la boîte de dialogue")
     c.check(page.get_attribute("#viewer-svg", "role") == "img", "le SVG est une image nommée")
-    c.check(page.evaluate("document.activeElement.id") == "viewer-close", "focus initial dans la boîte (bouton Fermer)")
+    c.check(page.evaluate("document.activeElement.id") == "viewer", "focus initial sur la boîte")
+    c.check(page.evaluate("document.documentElement.classList.contains('has-viewer')"), "défilement de la page bloqué")
 
     print("Modes d'affichage (photo 1 : 3D côte à côte demi-largeur)")
     first_layout = page.evaluate("JSON.parse(document.getElementById('gallery-data').textContent).photos[0].layout")
     c.check(first_layout == "hsbs", "première photo détectée en HSBS depuis son nom")
-    page.select_option("#viewer-mode", "2d")
+    set_mode(page, "2d")
     L, R = eye_info(page, "left"), eye_info(page, "right")
     c.check(R["hidden"], "2D : un seul œil affiché")
     c.check(L["viewBox"].startswith("0 0 480 540"), f"2D : seule la partie gauche est lue ({L['viewBox']})")
     c.check(abs(L["w"] / L["h"] - 16 / 9) < 0.02, "2D : vue gauche remise au rapport 16/9")
+    c.check(ana_info(page)["hidden"], "2D : pas de couche anaglyphe")
     shot("mode-2d")
 
-    page.select_option("#viewer-mode", "sbs")
+    set_mode(page, "sbs")
     L, R = eye_info(page, "left"), eye_info(page, "right")
     c.check(not R["hidden"] and abs(L["w"] - 640) < 1 and abs(R["x"] - 640) < 1, f"SBS : moitiés d'écran (L {L['x']:.0f}+{L['w']:.0f}, R {R['x']:.0f})")
     c.check(abs(L["h"] - 720) < 1, "SBS : hauteur pleine")
     shot("mode-sbs")
 
-    page.select_option("#viewer-mode", "tab")
+    set_mode(page, "tab")
     L, R = eye_info(page, "left"), eye_info(page, "right")
     c.check(abs(L["h"] - 360) < 1 and abs(R["y"] - 360) < 1 and abs(L["w"] - 1280) < 1, "TAB : moitiés haute et basse")
     shot("mode-tab")
 
-    page.select_option("#viewer-mode", "parallel")
+    set_mode(page, "parallel")
     L, R = eye_info(page, "left"), eye_info(page, "right")
     c.check(abs(L["w"] / L["h"] - 16 / 9) < 0.02 and abs(R["x"] - 640) < 1, "côte à côte sans déformation (16/9 par œil)")
     shot("mode-parallel")
 
-    for mode in ("ana-dubois", "ana-color", "ana-gray", "ana-gm"):
-        page.select_option("#viewer-mode", mode)
-        L, R = eye_info(page, "left"), eye_info(page, "right")
-        c.check(L["filter"] == f"url(#f-{mode}-left)" and R["filter"] == f"url(#f-{mode}-right)" and R["blend"], f"{mode} : filtres SVG + fusion « screen »")
-        c.check(L["viewBox"] != R["viewBox"], f"{mode} : les deux yeux lisent des moitiés différentes")
-        shot(f"mode-{mode}")
-    c.check(page.evaluate("getComputedStyle(document.querySelector('.eye--right')).mixBlendMode") == "screen", "mix-blend-mode: screen appliqué")
+    for mode in ("ana-rc", "ana-gm", "ana-ab"):
+        set_mode(page, mode)
+        info = ana_info(page)
+        c.check(not info["hidden"] and info["eyesHidden"], f"{mode} : une seule couche filtrée, yeux séparés masqués")
+        c.check(info["matrices"] == 4 and abs(info["imgW"] - 2560) < 1 and abs(info["dx"] + 1280) < 1 and abs(info["regionW"] - 2560) < 1, f"{mode} : photo entière, vue droite ramenée sur la gauche ({info['dx']:.0f})")
+        c.check(abs(info["clipW"] - 1278) < 1 and abs(info["clipH"] - 720) < 1, f"{mode} : rognée à la vue gauche")
+        shot(mode)
+    c.check(page.evaluate("getComputedStyle(document.querySelector('#viewer-svg .ana image')).mixBlendMode") == "normal", "aucun mode de fusion CSS (le filtre fait la somme)")
 
-    page.select_option("#viewer-mode", "sbs")
+    open_settings(page)
+    c.check(page.is_visible("#settings-profile-box"), "réglage des couleurs visible pour un anaglyphe")
+    opts = page.eval_on_selector_all("#settings-profile option", "o => o.map(x => x.value)")
+    c.check(opts == ["ab-color"], f"ab : un seul préréglage ({opts})")
+    page.select_option("#settings-mode", "ana-rc")
+    opts = page.eval_on_selector_all("#settings-profile option", "o => o.map(x => x.value)")
+    c.check(opts == ["rc-dubois", "rc-color", "rc-gray"], f"rc : Dubois, couleur, gris ({opts})")
+    c.check(page.input_value("#settings-profile") == "rc-dubois", "Dubois par défaut")
+    page.select_option("#settings-mode", "sbs")
+    c.check(not page.is_visible("#settings-profile-box"), "réglage des couleurs masqué hors anaglyphe")
+    close_settings(page)
+
+    set_mode(page, "sbs")
     before = eye_info(page, "left")["viewBox"]
-    page.check("#viewer-swap")
+    open_settings(page)
+    page.check("#settings-swap")
+    close_settings(page)
     after = eye_info(page, "left")["viewBox"]
     c.check(before != after, f"« Inverser les yeux » échange les vues ({before} → {after})")
-    page.uncheck("#viewer-swap")
+    open_settings(page)
+    page.uncheck("#settings-swap")
+    close_settings(page)
+
+    print("Boîte « Réglages »")
+    open_settings(page)
+    c.check(page.get_attribute("#settings", "aria-labelledby") == "settings-title", "boîte nommée")
+    c.check(page.evaluate("document.activeElement.closest('#settings') !== null"), "le focus entre dans la boîte")
+    axe("réglages ouverts", "#settings")
+    page.keyboard.press("Escape")
+    page.wait_for_function("!document.getElementById('settings').open")
+    c.check(viewer_open(page), "Échap ferme les réglages sans fermer la visionneuse")
+    c.check(page.evaluate("document.activeElement.id") == "viewer-settings", "le focus revient sur le bouton « Réglages »")
 
     print("Photo 2D sur affichage 3D, photo 3D sur affichage 2D")
     page.focus("#viewer-close")
@@ -220,29 +343,39 @@ def run_checks(page, c: Checker, args, base: str) -> None:
         L, R = eye_info(page, "left"), eye_info(page, "right")
         c.check(L["viewBox"] == R["viewBox"] and not R["hidden"], f"photo 2D en SBS : répétée à gauche et à droite ({L['viewBox']})")
         shot("photo2d-en-sbs")
+        set_mode(page, "ana-rc")
+        info = ana_info(page)
+        c.check(abs(info["dx"]) < 0.5 and abs(info["imgW"] - info["clipW"]) < 1, "photo 2D en anaglyphe : aucun décalage entre les yeux")
+        set_mode(page, "sbs")
 
     print("Plein écran")
     label = page.inner_text("#viewer-fullscreen").strip()
     page.click("#viewer-fullscreen")
     page.wait_for_function("!!document.fullscreenElement")
-    c.check(page.evaluate("document.fullscreenElement.tagName") == "HTML", "le bouton passe la page en plein écran")
-    c.check(page.evaluate("document.getElementById('viewer').open"), "la visionneuse reste ouverte")
+    c.check(page.evaluate("document.fullscreenElement.id") == "viewer", "le bouton met la visionneuse elle-même en plein écran")
+    c.check(viewer_open(page), "la visionneuse reste ouverte")
     page.wait_for_timeout(300)
-    c.check(page.evaluate("document.elementFromPoint(innerWidth / 2, innerHeight / 2).closest('#viewer') !== null"), "la visionneuse est devant la page (couche supérieure)")
+    c.check(page.evaluate("document.elementFromPoint(innerWidth / 2, innerHeight / 2).closest('#viewer') !== null"), "la visionneuse est bien visible")
     c.check("#photo=" in page.url, "l'adresse de la photo est conservée")
     c.check(page.inner_text("#viewer-fullscreen").strip() != label, "le bouton propose de quitter")
-    page.wait_for_timeout(300)
     c.check(page.evaluate("(() => { const r = document.querySelector('#viewer-stage svg').getBoundingClientRect(); return r.width >= innerWidth - 2; })()"), "la scène occupe toute la largeur")
+    open_settings(page)
+    c.check(page.evaluate("document.fullscreenElement.id") == "viewer" and page.evaluate("document.getElementById('settings').open"), "les réglages s'ouvrent en plein écran")
+    shot("plein-ecran-reglages")
+    close_settings(page)
     if args.shots:
         page.screenshot(path=str(args.shots / "plein-ecran.png"))
     page.click("#viewer-fullscreen")
     page.wait_for_function("!document.fullscreenElement")
+    page.wait_for_function("l => document.getElementById('viewer-fullscreen').textContent.trim() === l", arg=label)  # l'événement suit le changement d'état
     c.check(page.inner_text("#viewer-fullscreen").strip() == label, "retour au libellé d'origine")
+    page.focus("#viewer-close")
     page.keyboard.press("f")
     page.wait_for_function("!!document.fullscreenElement")
     c.check(True, "la touche F active le plein écran")
     page.keyboard.press("f")
     page.wait_for_function("!document.fullscreenElement")
+
     print("Contrôles qui se masquent")
     page.mouse.move(300, 300)
     page.mouse.move(320, 310)
@@ -259,6 +392,17 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     page.keyboard.press("Tab")
     page.clock.run_for(6000)
     c.check(not page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')"), "le focus clavier garde les contrôles visibles")
+
+    print("Focus piégé dans la visionneuse")
+    page.focus("#viewer-close")
+    inside = True
+    for _ in range(14):
+        page.keyboard.press("Tab")
+        inside = inside and page.evaluate("document.getElementById('viewer').contains(document.activeElement)")
+    c.check(inside, "14 Tab de suite : le focus ne sort jamais")
+    page.focus("#viewer-close")
+    page.keyboard.press("Shift+Tab")
+    c.check(page.evaluate("document.activeElement.id") == "viewer-faster", "Maj+Tab depuis le premier contrôle : boucle sur le dernier")
 
     print("Clavier, diaporama, vitesse")
     page.focus("#viewer-close")
@@ -295,16 +439,120 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     page.clock.run_for(12000)
     c.check(page.inner_text("#viewer-title") == t2, "en pause, la photo ne change plus")
     c.check(page.inner_text("#viewer-status") != "", "changement de vitesse / lecture annoncé (role=status)")
+    page.keyboard.press(" ")
+    page.wait_for_timeout(100)
+    open_settings(page)
+    c.check(page.get_attribute("#viewer-play", "aria-label") != page.get_attribute("#viewer-play", "data-pause"), "ouvrir les réglages met le diaporama en pause")
+    close_settings(page)
 
-    if args.axe and Path(args.axe).is_file():
-        res = page.evaluate("async () => (await axe.run(document.querySelector('#viewer'), {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa','best-practice']})).violations.map(v => v.id + ': ' + v.nodes.length)")
-        c.check(res == [], f"axe (visionneuse ouverte) : {res}")
+    axe("visionneuse ouverte", "#viewer")
 
     print("Fermeture")
+    page.focus("#viewer")
     page.keyboard.press("Escape")
-    page.wait_for_function("!document.querySelector('#viewer').open")
+    page.wait_for_function("document.querySelector('#viewer').hidden")
     c.check("#photo=" not in page.url, "l'adresse revient à la galerie")
     c.check(page.evaluate("document.activeElement.classList.contains('thumb')"), "le focus revient sur la vignette d'origine")
+    c.check(page.evaluate("!document.querySelector('main').inert && !document.documentElement.classList.contains('has-viewer')"), "page de nouveau active, défilement rendu")
+
+    print("Anaglyphes : pixels exacts, réglages personnels, calibrage")
+    page.goto(f"{base}?dir=couleurs")
+    page.locator("a.thumb").first.click()
+    page.wait_for_function("!document.querySelector('#viewer').hidden")
+    page.wait_for_function("!document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    set_mode(page, "ana-rc")
+    page.mouse.move(640, 360)
+    expected = [dubois(l, r) for l, r in zip(BANDS_LEFT, BANDS_RIGHT)]
+    got = pixels(page)
+    c.check(all(close_to(g, e) for g, e in zip(got, expected)), f"Dubois : pixels conformes au calcul {got} / {expected}")
+    c.check(close_to(got[0], (255, 255, 255), 2), "Dubois : le blanc reste blanc")
+    shot("pixels-dubois")
+
+    set_profile(page, "rc-color")
+    expected = [(l[0], r[1], r[2]) for l, r in zip(BANDS_LEFT, BANDS_RIGHT)]
+    got = pixels(page)
+    c.check(all(close_to(g, e) for g, e in zip(got, expected)), f"rouge/cyan couleur : rouge de l'œil gauche, vert et bleu de l'œil droit {got} / {expected}")
+
+    open_settings(page)
+    page.click("#settings-calibrate")
+    page.wait_for_function("document.getElementById('calib').open")
+    c.check(page.get_attribute("#calib", "aria-labelledby") == "calib-title", "calibrage : boîte nommée")
+    c.check(page.input_value("#calib-name") == "Mon écran", "nom proposé par défaut")
+    c.check(page.is_visible("#calib-ghostR") and page.is_visible("#calib-gainL") and not page.is_visible("#calib-ghostL") and not page.is_visible("#calib-sat"), "test 1 : curseurs de l'œil droit seulement")
+    c.check("rouge" in page.inner_text(".calib__row:nth-of-type(2) label") or "rouge" in page.inner_text("#calib"), "les noms de couleur suivent la famille (rouge)")
+    page.check("input[name=calib-test][value=gray]")
+    c.check(page.is_visible("#calib-sat") and not page.is_visible("#calib-ghostR"), "test 3 : saturation visible")
+    page.check("input[name=calib-test][value=ghostR]")
+    # le carré du test 1 n'est envoyé qu'à l'œil gauche : il apparaît en (255, 128, 128) sur fond gris
+    from PIL import Image as PILImage
+    import io
+    box = page.locator("#calib-svg").bounding_box()
+    page.wait_for_timeout(200)
+    img = PILImage.open(io.BytesIO(page.screenshot())).convert("RGB")
+    cx, cy = int(box["x"] + box["width"] / 2), int(box["y"] + box["height"] / 2)
+    bg = img.getpixel((int(box["x"] + 10), int(box["y"] + 10)))
+    sq = img.getpixel((cx, cy))
+    c.check(close_to(bg, (128, 128, 128), 3) and close_to(sq, (255, 128, 128), 3), f"motif de test : fond {bg}, carré {sq}")
+    shot("calibrage")
+    axe("calibrage ouvert", "#calib")
+    page.eval_on_selector("#calib-gainL", "e => { e.value = 0.5; e.dispatchEvent(new Event('input', {bubbles: true})); }")
+    page.wait_for_timeout(200)
+    img = PILImage.open(io.BytesIO(page.screenshot())).convert("RGB")
+    c.check(close_to(img.getpixel((cx, cy)), (128, 128, 128), 3) or abs(img.getpixel((cx, cy))[0] - 128) <= 3, f"gain de l'œil gauche à 50 % : le carré passe à {img.getpixel((cx, cy))}")
+    c.check(page.get_attribute("#calib-gainL", "aria-valuetext") == "50 %", "valeur lisible par les lecteurs d'écran (50 %)")
+    page.fill("#calib-name", "")
+    page.click("#calib-save")
+    c.check(page.evaluate("document.getElementById('calib').open") and "nom" in page.inner_text("#calib-message").lower(), "nom obligatoire")
+    page.click("#calib-reset")
+    c.check(abs(float(page.input_value("#calib-gainL")) - 1) < 0.001, "« Revenir au réglage de départ »")
+    page.eval_on_selector("#calib-gainL", "e => { e.value = 0.5; e.dispatchEvent(new Event('input', {bubbles: true})); }")
+    page.fill("#calib-name", "Écran du PC")
+    page.click("#calib-save")
+    page.wait_for_function("!document.getElementById('calib').open")
+    c.check(page.input_value("#settings-profile").startswith("custom-"), "le nouveau réglage est sélectionné")
+    c.check(page.eval_on_selector("#settings-profile option:checked", "o => o.textContent") == "Écran du PC", "… et nommé « Écran du PC »")
+    c.check(not page.is_disabled("#settings-delete"), "suppression possible pour un réglage personnel")
+    stored = page.evaluate("JSON.parse(localStorage.getItem('stereo3d-gallery-profiles'))")
+    c.check(len(stored) == 1 and stored[0]["base"] == "rc-color" and abs(stored[0]["gainL"] - 0.5) < 0.001, f"enregistré dans le navigateur ({stored[0]['name']})")
+    close_settings(page)
+    got = pixels(page)
+    c.check(close_to(got[0], (128, 255, 255), 3), f"le réglage personnel s'applique à la photo : blanc -> {got[0]}")
+
+    page.reload()
+    page.wait_for_function("!document.querySelector('#viewer').hidden")
+    page.wait_for_function("!document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    page.mouse.move(640, 360)
+    got = pixels(page)
+    c.check(close_to(got[0], (128, 255, 255), 3), f"après rechargement le réglage est conservé : {got[0]}")
+
+    open_settings(page)
+    with page.expect_download() as dl:
+        page.click("#settings-export")
+    exported = Path(dl.value.path()).read_text()
+    import json
+    payload = json.loads(exported)
+    c.check(payload["format"] == "stereo3d-gallery-profiles" and len(payload["profiles"]) == 1, "export JSON")
+    bad = tmp_json([
+        {"id": "x1", "name": "Importé", "base": "gm-color", "gainL": 0.8, "ghostR": 0.2},
+        {"id": "../etc", "name": "mauvais id", "base": "rc-dubois"},
+        {"id": "y", "base": "inconnu"},
+        "n'importe quoi",
+    ])
+    page.set_input_files("#settings-import-file", bad)
+    page.wait_for_function("document.getElementById('settings-message').textContent !== ''")
+    c.check("1 réglage" in page.inner_text("#settings-message"), f"import : un seul réglage valide retenu ({page.inner_text('#settings-message')})")
+    page.select_option("#settings-mode", "ana-gm")
+    opts = page.eval_on_selector_all("#settings-profile option", "o => o.map(x => x.textContent)")
+    c.check("Importé" in opts, f"le réglage importé apparaît pour sa famille ({opts})")
+    page.select_option("#settings-mode", "ana-rc")
+    page.select_option("#settings-profile", page.eval_on_selector_all("#settings-profile option", "o => o[o.length - 1].value"))
+    deletable = not page.is_disabled("#settings-delete")
+    c.check(deletable, "réglage personnel sélectionné")
+    page.click("#settings-delete")
+    c.check(page.input_value("#settings-profile") == "rc-dubois" and page.is_disabled("#settings-delete"), "suppression : retour à Dubois")
+    stored = page.evaluate("JSON.parse(localStorage.getItem('stereo3d-gallery-profiles'))")
+    c.check([p["name"] for p in stored] == ["Importé"], f"le stockage ne garde que l'autre réglage ({[p['name'] for p in stored]})")
+    close_settings(page)
 
     print("Serveur")
     for path, status in (("?thumb=../../etc/passwd", 404), ("?dir=.prive", 404), ("?dir=../", 404), ("notes.txt", 404), ("?asset=viewer.js", 200)):
@@ -312,6 +560,14 @@ def run_checks(page, c: Checker, args, base: str) -> None:
         c.check(r.status == status, f"GET {path} -> {r.status}")
     r = page.request.get(base + "?asset=viewer.css")
     c.check("default-src 'none'" in r.headers.get("content-security-policy", ""), "en-tête Content-Security-Policy présent")
+
+
+def tmp_json(data) -> str:
+    import json
+
+    path = Path(tempfile.mkdtemp(prefix="s3d-import-")) / "reglages.json"
+    path.write_text(json.dumps({"profiles": data}))
+    return str(path)
 
 
 if __name__ == "__main__":
