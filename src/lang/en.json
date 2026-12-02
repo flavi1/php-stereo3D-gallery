@@ -118,9 +118,7 @@
  "calib_test_ghostR": "1. Clean right eye: look with the right eye only",
  "calib_test_ghostL": "2. Clean left eye: look with the left eye only",
  "calib_test_gray": "3. Neutral grey: both eyes open",
- "calib_ghostR": "Ghost removal in the right eye",
  "calib_gainL": "Left eye intensity",
- "calib_ghostL": "Ghost removal in the left eye",
  "calib_gainR": "Right eye intensity",
  "calib_sat": "Colour saturation",
  "calib_pattern": "Calibration pattern: grey squares on a grey background",
@@ -172,8 +170,8 @@
  "js.color_gm_right": "magenta",
  "js.color_ab_left": "amber",
  "js.color_ab_right": "blue",
- "js.calib_instr_ghostR": "A light square is sent to the left eye only. Close your left eye and look with your right eye: the square should disappear. Adjust until no residue is visible.",
- "js.calib_instr_ghostL": "A light square is sent to the right eye only. Close your right eye and look with your left eye: the square should disappear. Adjust until no residue is visible.",
+ "js.calib_instr_ghostR": "A light square is sent to the left eye only. Close your left eye and look with your right eye: the square should disappear. If it stays visible, add a little of the left lens tint to the right lens colour, or raise “Anti-ghosting”.",
+ "js.calib_instr_ghostL": "A light square is sent to the right eye only. Close your right eye and look with your left eye: the square should disappear. If it stays visible, add a little of the right lens tint to the left lens colour, or raise “Anti-ghosting”.",
  "js.calib_instr_gray": "With both eyes open, the squares should look grey, with no tint or coloured edge. Balance the intensity of both eyes or lower the saturation.",
  "language": "Language",
  "site_title": "3D stereo gallery",
@@ -192,5 +190,9 @@
  "layout_fsbs": "3D side by side (full-width)",
  "layout_htab": "3D top-bottom (half-height)",
  "layout_ftab": "3D top-bottom (full-height)",
- "js.share_done": "Link copied"
+ "js.share_done": "Link copied",
+ "calib_lens_hint": "Colour of each lens: the tint a white square takes when seen through it. The starting values are typical cardboard glasses; adjust them until the test square disappears.",
+ "calib_lensL": "Left lens colour",
+ "calib_lensR": "Right lens colour",
+ "calib_pedestal": "Anti-ghosting (lifts the blacks)"
 }

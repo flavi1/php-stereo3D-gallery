@@ -212,3 +212,64 @@ test('wrapIndex : bouclage et butées', () => {
     assert.equal(L.wrapIndex(0, 5, -1, false), 0);
     assert.equal(L.wrapIndex(4, 5, 1, false), 4);
 });
+
+// ---- modèle à lentilles ----------------------------------------------------
+
+const eyeSees = (hex, d) => {
+    // luminance perçue par un œil derrière une lentille : Y des primaires d'écran filtrées (valeurs linéaires)
+    const t = L.lensTransmission(hex);
+    return 0.2126729 * t[0] * d[0] + 0.7151522 * t[1] * d[1] + 0.071175 * t[2] * d[2];
+};
+
+test('lentilles : transmission normalisée et couleurs invalides refusées', () => {
+    const t = L.lensTransmission('#ff0000');
+    assert.equal(t[0], 1);
+    assert.ok(t[1] < 1e-6 && t[2] < 1e-6);
+    assert.ok(Math.max(...L.lensTransmission('#336699')) === 1);
+    const p = L.normalizeProfile({ id: 'c1', name: 'x', base: 'rc-lens', lensL: 'rouge', lensR: '#AABBCC', pedestal: 9 });
+    assert.equal(p.lensL, L.BASES['rc-lens'].lens.left, 'couleur invalide : valeur de la base');
+    assert.equal(p.lensR, '#aabbcc');
+    assert.equal(p.pedestal, L.LIMITS.pedestal[1], 'anti-fantômes borné');
+});
+
+test('lentilles : le blanc dans les deux vues reste blanc, le noir reste noir', () => {
+    for (const id of ['rc-lens', 'gm-lens', 'ab-lens']) {
+        const m = L.buildMatrices(L.presetProfile(id));
+        for (const v of L.mixPixel(m, [1, 1, 1], [1, 1, 1])) { assert.ok(Math.abs(v - 1) < 0.02, `${id} blanc`); }
+        for (const v of L.mixPixel(m, [0, 0, 0], [0, 0, 0])) { assert.ok(v < 0.001, `${id} noir`); }
+    }
+});
+
+test('lentilles idéales : le rouge va à l’œil gauche, le cyan à l’œil droit', () => {
+    const m = L.buildMatrices({ ...L.presetProfile('rc-lens'), lensL: '#ff0000', lensR: '#00ffff' });
+    const red = L.mixPixel(m, [1, 1, 1], [0, 0, 0]);   // image gauche blanche seule
+    assert.ok(red[0] > 0.3 && red[1] < 0.01 && red[2] < 0.01, `rouge seulement : ${red}`);
+    const cyan = L.mixPixel(m, [0, 0, 0], [1, 1, 1]);
+    assert.ok(cyan[0] < 0.01 && cyan[1] > 0.3 && cyan[2] > 0.9, `cyan seulement : ${cyan}`);
+});
+
+test('lentilles qui fuient : la couleur des lentilles réduit le fantôme dans l’autre œil', () => {
+    const trueL = '#ff6040';   // lentille « rouge » qui laisse passer un peu de vert
+    const trueR = '#80d0ff';   // lentille « cyan » qui laisse passer beaucoup de rouge
+    const bg = [0.4, 0.4, 0.4];
+    const leak = (profile) => {
+        const m = L.buildMatrices(profile);
+        const withSquare = L.mixPixel(m, [1, 1, 1], bg);
+        const without = L.mixPixel(m, bg, bg);
+        // ce que l'œil droit voit de plus quand l'image gauche contient le carré blanc
+        return Math.abs(eyeSees(trueR, withSquare) - eyeSees(trueR, without));
+    };
+    const naive = leak(L.presetProfile('rc-color'));
+    const calibrated = leak({ ...L.presetProfile('rc-lens'), lensL: trueL, lensR: trueR });
+    const calibratedPedestal = leak({ ...L.presetProfile('rc-lens'), lensL: trueL, lensR: trueR, pedestal: 0.3 });
+    assert.ok(calibrated < naive * 0.5, `fuite ${calibrated.toFixed(3)} contre ${naive.toFixed(3)} sans calibrage`);
+    assert.ok(calibratedPedestal <= calibrated + 1e-9, 'l’anti-fantômes n’aggrave pas la fuite');
+});
+
+test('anti-fantômes : relève le noir sans toucher au blanc', () => {
+    const base = L.presetProfile('rc-lens');
+    const m = L.buildMatrices({ ...base, pedestal: 0.3 });
+    const black = L.mixPixel(m, [0, 0, 0], [0, 0, 0]);
+    assert.ok(black.some((v) => v > 0.1), `noir relevé : ${black}`);
+    for (const v of L.mixPixel(m, [1, 1, 1], [1, 1, 1])) { assert.ok(Math.abs(v - 1) < 0.02); }
+});

@@ -135,12 +135,23 @@
         }
     };
 
+    /*
+     * Bases « à lentilles » : les matrices sont calculées à partir de la couleur de chaque lentille
+     * (la teinte d'un carré blanc vu à travers elle), par moindres carrés dans l'espace XYZ comme
+     * Dubois, mais avec ces couleurs au lieu de spectres mesurés. Valeurs de départ typiques de
+     * lunettes en carton ; l'utilisateur les ajuste.
+     */
+    BASES['rc-lens'] = { family: 'rc', lens: { left: '#ff2d2d', right: '#2dd2ff' } };
+    BASES['gm-lens'] = { family: 'gm', lens: { left: '#2dff2d', right: '#ff2dff' } };
+    BASES['ab-lens'] = { family: 'ab', lens: { left: '#ffc02d', right: '#2d4dff' } };
+    var LENS_BASE = { rc: 'rc-lens', gm: 'gm-lens', ab: 'ab-lens' };
+
     /** Familles d'anaglyphes = modes d'affichage « ana-<famille> ». */
     var FAMILIES = ['rc', 'gm', 'ab'];
     var PRESET_IDS = ['rc-dubois', 'rc-color', 'rc-gray', 'gm-color', 'ab-color'];
     var DEFAULT_PRESET = { rc: 'rc-dubois', gm: 'gm-color', ab: 'ab-color' };
 
-    var LIMITS = { gain: [0.4, 1.6], ghost: [0, 0.6], saturation: [0, 1] };
+    var LIMITS = { gain: [0.4, 1.6], ghost: [0, 0.6], saturation: [0, 1], pedestal: [0, 0.5] };
 
     function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
 
@@ -155,8 +166,19 @@
         if (!Object.prototype.hasOwnProperty.call(BASES, id)) { return null; }
         return {
             id: id, family: BASES[id].family, base: id,
-            gainL: 1, gainR: 1, ghostL: 0, ghostR: 0, saturation: 1
+            gainL: 1, gainR: 1, ghostL: 0, ghostR: 0, saturation: 1, pedestal: 0,
+            lensL: lensDefault(id, 'left'), lensR: lensDefault(id, 'right')
         };
+    }
+
+    function lensDefault(id, eye) {
+        return BASES[id].lens ? BASES[id].lens[eye] : null;
+    }
+
+    var HEX = /^#[0-9a-f]{6}$/;
+
+    function hexOr(v, def) {
+        return typeof v === 'string' && HEX.test(v.toLowerCase()) ? v.toLowerCase() : def;
     }
 
     /**
@@ -175,16 +197,93 @@
             id: raw.id, name: name, family: BASES[raw.base].family, base: raw.base,
             gainL: num(raw.gainL, 1, LIMITS.gain), gainR: num(raw.gainR, 1, LIMITS.gain),
             ghostL: num(raw.ghostL, 0, LIMITS.ghost), ghostR: num(raw.ghostR, 0, LIMITS.ghost),
-            saturation: num(raw.saturation, 1, LIMITS.saturation)
+            saturation: num(raw.saturation, 1, LIMITS.saturation),
+            pedestal: num(raw.pedestal, 0, LIMITS.pedestal),
+            lensL: hexOr(raw.lensL, lensDefault(raw.base, 'left')),
+            lensR: hexOr(raw.lensR, lensDefault(raw.base, 'right'))
         };
     }
 
     function round5(v) { return Math.round(v * 1e5) / 1e5; }
 
+    // ---- algèbre 3×3 pour le calcul à partir des lentilles
+    var XYZ = [[0.4124564, 0.3575761, 0.1804375], [0.2126729, 0.7151522, 0.071175], [0.0193339, 0.119192, 0.9503041]];
+
+    function mul(a, b) {
+        return a.map(function (row) {
+            return b[0].map(function (_, j) { return row[0] * b[0][j] + row[1] * b[1][j] + row[2] * b[2][j]; });
+        });
+    }
+
+    function transpose(a) { return a[0].map(function (_, j) { return a.map(function (row) { return row[j]; }); }); }
+
+    function inverse(m) {
+        var a = m[0][0], b = m[0][1], c = m[0][2], d = m[1][0], e = m[1][1], f = m[1][2], g = m[2][0], h = m[2][1], i = m[2][2];
+        var det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+        if (Math.abs(det) < 1e-12) { return null; }
+        return [
+            [(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
+            [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
+            [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det]
+        ];
+    }
+
+    function srgbToLinear(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+
+    /** Transmission (linéaire, max = 1) de chaque primaire d'écran à travers une lentille de cette couleur. */
+    function lensTransmission(hex) {
+        var t = [1, 3, 5].map(function (i) { return srgbToLinear(parseInt(hex.slice(i, i + 2), 16) / 255); });
+        var top = Math.max(t[0], t[1], t[2], 1e-6);
+        return t.map(function (v) { return v / top; });
+    }
+
+    /**
+     * Matrices de l'œil gauche et de l'œil droit pour deux lentilles : chaque œil perçoit
+     * XYZ(primaires filtrées par sa lentille) ; on cherche l'image d'écran d qui s'approche le plus,
+     * aux moindres carrés, des couleurs voulues pour les deux yeux (désaturées par « saturation »).
+     * d = (BgᵀBg + BdᵀBd + εI)⁻¹ (BgᵀQ·S·G + BdᵀQ·S·D), avec B = Q·diag(transmission).
+     */
+    function lensMatrices(lensL, lensR, saturation) {
+        var q = XYZ;
+        var sat = [0, 1, 2].map(function (i) {
+            return [0, 1, 2].map(function (j) { return (i === j ? saturation : 0) + (1 - saturation) * LUMA[j]; });
+        });
+        var b = [lensL, lensR].map(function (hex) {
+            var t = lensTransmission(hex);
+            return q.map(function (row) { return row.map(function (v, j) { return v * t[j]; }); });
+        });
+        var gram = mul(transpose(b[0]), b[0]).map(function (row, i) {
+            var other = mul(transpose(b[1]), b[1])[i];
+            return row.map(function (v, j) { return v + other[j] + (i === j ? 1e-3 : 0); });
+        });
+        var inv = inverse(gram) || [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+        var ms = b.map(function (bi) { return mul(inv, mul(transpose(bi), mul(q, sat))); });
+        // Le blanc dans les deux vues doit rester un blanc plein (comme chez Dubois) : chaque canal
+        // d'écran est mis à l'échelle pour que la somme de ses coefficients vaille 1.
+        for (var r = 0; r < 3; r++) {
+            var total = 0;
+            for (var c = 0; c < 3; c++) { total += ms[0][r][c] + ms[1][r][c]; }
+            if (total > 0.2) {
+                for (var e = 0; e < 2; e++) { for (var c2 = 0; c2 < 3; c2++) { ms[e][r][c2] /= total; } }
+            }
+        }
+        return ms.map(function (m) {
+            var flat = [];
+            m.forEach(function (row) { flat.push(row[0], row[1], row[2], 0, 0); });
+            return flat.concat(ALPHA_ROW);
+        });
+    }
+
     /** Matrices (20 coefficients chacune) de l'œil gauche et de l'œil droit pour un profil. */
     function buildMatrices(profile) {
-        var base = BASES[profile.base];
+        var def = BASES[profile.base];
+        var base = def;
         var s = profile.saturation;
+        if (def.lens) { // la saturation est déjà dans le calcul aux moindres carrés
+            var lens = lensMatrices(profile.lensL || def.lens.left, profile.lensR || def.lens.right, s);
+            base = { left: lens[0], right: lens[1] };
+            s = 1;
+        }
         var out = {};
         var owner = [];
         for (var i = 0; i < 3; i++) {
@@ -216,6 +315,19 @@
                     out.left[r * 5 + c] -= profile.ghostR * LUMA[c];
                 }
             }
+        }
+        // « anti-fantômes » : les images d'entrée sont relevées de p (noir -> p), ce qui laisse de la
+        // marge aux soustractions de lumière que l'écran ne peut pas faire sous zéro.
+        var p = profile.pedestal || 0;
+        if (p > 0) {
+            ['left', 'right'].forEach(function (eye) {
+                for (var row = 0; row < 3; row++) {
+                    var o = row * 5;
+                    var sum = out[eye][o] + out[eye][o + 1] + out[eye][o + 2];
+                    for (var col = 0; col < 3; col++) { out[eye][o + col] *= 1 - p; }
+                    out[eye][o + 4] += p * sum;
+                }
+            });
         }
         out.left = out.left.map(round5);
         out.right = out.right.map(round5);
@@ -318,6 +430,9 @@
         FAMILIES: FAMILIES,
         PRESET_IDS: PRESET_IDS,
         DEFAULT_PRESET: DEFAULT_PRESET,
+        LENS_BASE: LENS_BASE,
+        lensMatrices: lensMatrices,
+        lensTransmission: lensTransmission,
         LIMITS: LIMITS,
         isAnaglyph: isAnaglyph,
         familyOf: familyOf,

@@ -310,11 +310,17 @@ foreach ($modes as $displayMode) {
                     <?php endforeach; ?>
                 </fieldset>
                 <p id="calib-instruction" class="calib__instruction"></p>
+                <p class="calib__hint"><?= $e($t['calib_lens_hint']) ?></p>
+                <?php foreach ([['lensL', 'calib_lensL', 'left'], ['lensR', 'calib_lensR', 'right']] as [$id, $key, $eye]) : ?>
+                    <div class="calib__row calib__row--color" data-tests="ghostR ghostL gray">
+                        <label for="calib-<?= $id ?>"><?= $e($t[$key]) ?></label>
+                        <input type="color" id="calib-<?= $id ?>" value="#808080">
+                    </div>
+                <?php endforeach; ?>
                 <?php
                 $sliders = [
-                    ['ghostR', 'calib_ghostR', 0, 0.6, 'right', 'ghostR'],
+                    ['pedestal', 'calib_pedestal', 0, 0.5, '', 'ghostR ghostL'],
                     ['gainL', 'calib_gainL', 0.4, 1.6, 'left', 'ghostR gray'],
-                    ['ghostL', 'calib_ghostL', 0, 0.6, 'left', 'ghostL'],
                     ['gainR', 'calib_gainR', 0.4, 1.6, 'right', 'ghostL gray'],
                     ['sat', 'calib_sat', 0, 1, '', 'gray'],
                 ];

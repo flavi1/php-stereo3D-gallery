@@ -247,3 +247,8 @@ a.btn { text-decoration: none; display: inline-block; }
 
 .lang { float: right; display: flex; align-items: center; gap: .4rem; margin: 1rem 0 0 1rem; }
 .lang--auto .lang__go { display: none; }
+
+.calib__hint { margin: 0 0 .5rem; font-size: .9rem; }
+.calib__row--color { grid-template-columns: 1fr auto; align-items: center; }
+.calib__row--color input[type=color] { width: 4rem; height: 2.5rem; padding: 0; border: 1px solid currentColor; background: none; cursor: pointer; }
+.calib__svg { position: sticky; top: 0; }

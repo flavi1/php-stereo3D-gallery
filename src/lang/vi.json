@@ -118,9 +118,7 @@
  "calib_test_ghostR": "1. Mắt phải sạch: chỉ nhìn bằng mắt phải",
  "calib_test_ghostL": "2. Mắt trái sạch: chỉ nhìn bằng mắt trái",
  "calib_test_gray": "3. Xám trung tính: mở cả hai mắt",
- "calib_ghostR": "Khử bóng mờ ở mắt phải",
  "calib_gainL": "Cường độ mắt trái",
- "calib_ghostL": "Khử bóng mờ ở mắt trái",
  "calib_gainR": "Cường độ mắt phải",
  "calib_sat": "Độ bão hòa màu",
  "calib_pattern": "Mẫu hiệu chỉnh: ô vuông xám trên nền xám",
@@ -172,8 +170,8 @@
  "js.color_gm_right": "đỏ tươi",
  "js.color_ab_left": "hổ phách",
  "js.color_ab_right": "lam",
- "js.calib_instr_ghostR": "Một ô vuông sáng chỉ được gửi tới mắt trái. Nhắm mắt trái và nhìn bằng mắt phải: ô vuông phải biến mất. Chỉnh cho đến khi không còn thấy phần thừa.",
- "js.calib_instr_ghostL": "Một ô vuông sáng chỉ được gửi tới mắt phải. Nhắm mắt phải và nhìn bằng mắt trái: ô vuông phải biến mất. Chỉnh cho đến khi không còn thấy phần thừa.",
+ "js.calib_instr_ghostR": "Một ô vuông sáng chỉ được gửi tới mắt trái. Nhắm mắt trái và nhìn bằng mắt phải: ô vuông phải biến mất. Nếu vẫn thấy, hãy thêm một chút sắc của tròng kính trái vào màu tròng kính phải, hoặc tăng “Chống bóng mờ”.",
+ "js.calib_instr_ghostL": "Một ô vuông sáng chỉ được gửi tới mắt phải. Nhắm mắt phải và nhìn bằng mắt trái: ô vuông phải biến mất. Nếu vẫn thấy, hãy thêm một chút sắc của tròng kính phải vào màu tròng kính trái, hoặc tăng “Chống bóng mờ”.",
  "js.calib_instr_gray": "Khi mở cả hai mắt, các ô vuông phải có màu xám, không ám màu hay viền màu. Cân bằng cường độ hai mắt hoặc giảm độ bão hòa.",
  "language": "Ngôn ngữ",
  "site_title": "Thư viện ảnh 3D",
@@ -192,5 +190,9 @@
  "layout_fsbs": "3D cạnh nhau (đủ chiều rộng)",
  "layout_htab": "3D trên-dưới (nửa chiều cao)",
  "layout_ftab": "3D trên-dưới (đủ chiều cao)",
- "js.share_done": "Đã sao chép liên kết"
+ "js.share_done": "Đã sao chép liên kết",
+ "calib_lens_hint": "Màu của mỗi tròng kính: màu mà một ô vuông trắng có khi nhìn qua nó. Giá trị ban đầu là của kính bìa cứng thông thường; hãy chỉnh cho đến khi ô vuông kiểm tra biến mất.",
+ "calib_lensL": "Màu tròng kính trái",
+ "calib_lensR": "Màu tròng kính phải",
+ "calib_pedestal": "Chống bóng mờ (nâng vùng đen)"
 }

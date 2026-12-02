@@ -118,9 +118,7 @@
  "calib_test_ghostR": "1. Œil droit propre : regarder avec l’œil droit seulement",
  "calib_test_ghostL": "2. Œil gauche propre : regarder avec l’œil gauche seulement",
  "calib_test_gray": "3. Gris neutre : les deux yeux ouverts",
- "calib_ghostR": "Suppression du fantôme dans l’œil droit",
  "calib_gainL": "Intensité de l’œil gauche",
- "calib_ghostL": "Suppression du fantôme dans l’œil gauche",
  "calib_gainR": "Intensité de l’œil droit",
  "calib_sat": "Saturation des couleurs",
  "calib_pattern": "Motif de calibrage : carrés gris sur fond gris",
@@ -172,8 +170,8 @@
  "js.color_gm_right": "magenta",
  "js.color_ab_left": "ambre",
  "js.color_ab_right": "bleu",
- "js.calib_instr_ghostR": "Un carré clair est envoyé à l’œil gauche seulement. Fermez l’œil gauche et regardez avec l’œil droit : le carré doit disparaître. Réglez jusqu’à ne plus voir de résidu.",
- "js.calib_instr_ghostL": "Un carré clair est envoyé à l’œil droit seulement. Fermez l’œil droit et regardez avec l’œil gauche : le carré doit disparaître. Réglez jusqu’à ne plus voir de résidu.",
+ "js.calib_instr_ghostR": "Un carré clair est envoyé à l’œil gauche seulement. Fermez l’œil gauche et regardez avec l’œil droit : le carré doit disparaître. S’il reste visible, ajoutez à la couleur de la lentille droite un peu de la teinte de la lentille gauche, ou augmentez « Anti-fantômes ».",
+ "js.calib_instr_ghostL": "Un carré clair est envoyé à l’œil droit seulement. Fermez l’œil droit et regardez avec l’œil gauche : le carré doit disparaître. S’il reste visible, ajoutez à la couleur de la lentille gauche un peu de la teinte de la lentille droite, ou augmentez « Anti-fantômes ».",
  "js.calib_instr_gray": "Les deux yeux ouverts, les carrés doivent paraître gris, sans teinte ni bord coloré. Équilibrez l’intensité des deux yeux ou baissez la saturation.",
  "language": "Langue",
  "site_title": "Galerie stéréo 3D",
@@ -192,5 +190,9 @@
  "layout_fsbs": "3D côte à côte (pleine largeur)",
  "layout_htab": "3D haut-bas (demi-hauteur)",
  "layout_ftab": "3D haut-bas (pleine hauteur)",
- "js.share_done": "Lien copié"
+ "js.share_done": "Lien copié",
+ "calib_lens_hint": "Couleur de chaque lentille : la teinte que prend un carré blanc vu à travers elle. Les valeurs de départ sont celles de lunettes en carton ; ajustez-les jusqu’à ce que le carré de test disparaisse.",
+ "calib_lensL": "Couleur de la lentille gauche",
+ "calib_lensR": "Couleur de la lentille droite",
+ "calib_pedestal": "Anti-fantômes (relève les noirs)"
 }

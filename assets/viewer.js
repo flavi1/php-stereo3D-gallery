@@ -973,10 +973,12 @@
 
     var calib = { built: false, draft: null, start: null, test: 'ghostR', pattern: null, filter: null };
     var SLIDERS = {
-        ghostR: { key: 'ghostR', id: 'calib-ghostR' }, gainL: { key: 'gainL', id: 'calib-gainL' },
-        ghostL: { key: 'ghostL', id: 'calib-ghostL' }, gainR: { key: 'gainR', id: 'calib-gainR' },
+        pedestal: { key: 'pedestal', id: 'calib-pedestal' },
+        gainL: { key: 'gainL', id: 'calib-gainL' }, gainR: { key: 'gainR', id: 'calib-gainR' },
         sat: { key: 'saturation', id: 'calib-sat' }
     };
+    var LENSES = { lensL: 'calib-lensL', lensR: 'calib-lensR' }; // sélecteurs de couleur des lentilles
+    var DRAFT_KEYS = ['gainL', 'gainR', 'ghostL', 'ghostR', 'saturation', 'pedestal', 'lensL', 'lensR'];
     var PATTERN = { w: 600, h: 400, light: '#ffffff', bg: '#808080' };
 
     function buildCalibScene() {
@@ -1033,6 +1035,7 @@
             input.setAttribute('aria-valuetext', text);
             input.closest('.calib__row').querySelector('.calib__value').textContent = text;
         });
+        Object.keys(LENSES).forEach(function (key) { $(LENSES[key]).value = calib.draft[key]; });
     }
 
     function syncCalibTest() {
@@ -1047,11 +1050,15 @@
     function openCalibration() {
         var base = currentProfile();
         var family = base.family;
-        calib.start = base;
+        var lensBase = L.LENS_BASE[family]; // le calibrage passe toujours par le modèle à lentilles
+        var preset = L.presetProfile(lensBase);
+        var fromLens = !!base.lensL;
         calib.draft = L.normalizeProfile({
-            id: 'draft', name: isCustom(base) ? base.name : t.calib_default_name, base: base.base,
-            gainL: base.gainL, gainR: base.gainR, ghostL: base.ghostL, ghostR: base.ghostR, saturation: base.saturation
+            id: 'draft', name: isCustom(base) ? base.name : t.calib_default_name, base: lensBase,
+            gainL: base.gainL, gainR: base.gainR, saturation: base.saturation, pedestal: base.pedestal || 0,
+            lensL: fromLens ? base.lensL : preset.lensL, lensR: fromLens ? base.lensR : preset.lensR
         });
+        calib.start = Object.assign({}, calib.draft, { id: base.id, name: base.name });
         if (!calib.built) { buildCalibScene(); }
         Array.prototype.forEach.call(el.calib.querySelectorAll('.calib__color'), function (span) {
             span.textContent = t['color_' + family + '_' + span.getAttribute('data-eye')] || '';
@@ -1064,8 +1071,7 @@
     }
 
     function resetCalibration() {
-        var base = calib.start;
-        ['gainL', 'gainR', 'ghostL', 'ghostR', 'saturation'].forEach(function (k) { calib.draft[k] = base[k]; });
+        DRAFT_KEYS.forEach(function (k) { calib.draft[k] = calib.start[k]; });
         renderCalibration();
     }
 
@@ -1083,8 +1089,8 @@
         }
         var saved = L.normalizeProfile({
             id: existing ? existing.id : newProfileId(), name: name, base: calib.draft.base,
-            gainL: calib.draft.gainL, gainR: calib.draft.gainR, ghostL: calib.draft.ghostL,
-            ghostR: calib.draft.ghostR, saturation: calib.draft.saturation
+            gainL: calib.draft.gainL, gainR: calib.draft.gainR, saturation: calib.draft.saturation,
+            pedestal: calib.draft.pedestal, lensL: calib.draft.lensL, lensR: calib.draft.lensR
         });
         state.custom = state.custom.filter(function (p) { return p.id !== saved.id; }).concat([saved]);
         saveProfiles();
@@ -1157,6 +1163,13 @@
         Object.keys(SLIDERS).forEach(function (name) {
             $(SLIDERS[name].id).addEventListener('input', function (event) {
                 calib.draft[SLIDERS[name].key] = parseFloat(event.target.value);
+                calib.draft = L.normalizeProfile(calib.draft);
+                renderCalibration();
+            });
+        });
+        Object.keys(LENSES).forEach(function (key) {
+            $(LENSES[key]).addEventListener('input', function (event) {
+                calib.draft[key] = event.target.value;
                 calib.draft = L.normalizeProfile(calib.draft);
                 renderCalibration();
             });
