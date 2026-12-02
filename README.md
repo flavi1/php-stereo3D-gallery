@@ -32,7 +32,7 @@ La disposition stéréo est lue dans le nom du fichier, comme Kodi/Emby : un mot
 
 Une case « Inverser les yeux » corrige les paires croisées. Le choix est mémorisé dans le navigateur.
 
-Raccourcis (actifs seulement dans la visionneuse) : `←` `→` photo précédente/suivante, `Début` `Fin`, `Espace` lecture/pause du diaporama, `+` / `-` vitesse (1 à 30 s, 5 s par défaut), `F` plein écran, `Échap` fermer.
+Raccourcis (actifs seulement dans la visionneuse) : `←` `→` photo précédente/suivante, `Début` `Fin`, `Espace` lecture/pause du diaporama, `+` / `-` vitesse du diaporama (niveau 1 à 8, soit une photo toutes les 30 s à 1 s ; niveau 5 = 5 s par défaut), `F` plein écran, `Échap` fermer.
 
 La barre de contrôles se masque après 5 s sans mouvement de souris.
 

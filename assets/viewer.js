@@ -54,7 +54,8 @@
         token: 0,            // invalide les chargements dépassés
         pushed: false,       // une entrée d'historique a été ajoutée à l'ouverture
         lastInput: 'mouse',
-        selectOpen: false
+        selectOpen: false,
+        reopening: 0         // fermetures internes à ignorer (voir raiseDialog)
     };
     var cache = new Map();   // index -> { img, w, h }
     var playTimer = null;
@@ -263,21 +264,27 @@
         if (announce) { say(el.status, on ? t.playing : t.paused); }
     }
 
+    // Niveau de vitesse : 1 = le plus lent, N = le plus rapide. « + » monte le niveau, comme
+    // l'affichage ; l'intervalle entre deux photos, lui, raccourcit.
+    function speedParams() {
+        return { level: L.INTERVALS.length - state.intervalIndex, max: L.INTERVALS.length, n: intervalSeconds() };
+    }
+
     function updateInterval() {
-        el.interval.textContent = fmt(t.interval, { n: intervalSeconds() });
+        el.interval.textContent = fmt(t.interval, speedParams());
     }
 
     function changeSpeed(faster) {
         var next = L.stepInterval(state.intervalIndex, faster ? -1 : 1);
         if (next === state.intervalIndex) {
-            say(el.status, fmt(t.interval_set, { n: intervalSeconds() }));
+            say(el.status, fmt(t.interval_set, speedParams()));
             return;
         }
         state.intervalIndex = next;
         updateInterval();
         savePrefs();
         schedule();
-        say(el.status, fmt(t.interval_set, { n: intervalSeconds() }));
+        say(el.status, fmt(t.interval_set, speedParams()));
     }
 
     // ---------------------------------------------------------------- modes d'affichage
@@ -303,19 +310,35 @@
 
     function toggleFullscreen() {
         var exit = document.exitFullscreen || document.webkitExitFullscreen;
-        var request = dialog.requestFullscreen || dialog.webkitRequestFullscreen;
+        // Un <dialog> modal ne peut pas passer en plein écran (Chrome : « Dialog elements are invalid ») ;
+        // on met la page entière en plein écran, la boîte restant au-dessus (couche supérieure).
+        var root = document.documentElement;
+        var request = root.requestFullscreen || root.webkitRequestFullscreen;
         try {
             if (fullscreenElement()) {
                 if (exit) { exit.call(document); }
             } else if (request) {
-                var result = request.call(dialog);
+                var result = request.call(root);
                 if (result && result.catch) { result.catch(function () { /* refusé : sans effet */ }); }
             }
         } catch (e) { /* ignoré */ }
     }
 
+    // La page passe en plein écran APRÈS l'ouverture de la boîte : elle se retrouve alors au-dessus
+    // d'elle dans la couche supérieure. On rouvre la boîte (sans la « fermer » pour le reste du
+    // code) pour qu'elle repasse devant.
+    function raiseDialog() {
+        if (!dialog.open) { return; }
+        var focused = document.activeElement;
+        state.reopening++;
+        dialog.close();
+        dialog.showModal();
+        if (focused && dialog.contains(focused)) { focused.focus(); } else { dialog.focus(); }
+    }
+
     function updateFullscreenButton() {
         var on = !!fullscreenElement();
+        if (on) { raiseDialog(); }
         el.fullscreen.textContent = on ? el.fullscreen.getAttribute('data-exit') : labels.fullscreen;
         window.setTimeout(render, 50);
     }
@@ -369,6 +392,7 @@
     }
 
     function onClosed() {
+        if (state.reopening > 0) { state.reopening--; return; }
         window.clearTimeout(playTimer);
         window.clearTimeout(idleTimer);
         state.playing = false;

@@ -33,7 +33,7 @@ final class Messages
             'pause' => 'Mettre le diaporama en pause',
             'speed_down' => 'Ralentir le diaporama',
             'speed_up' => 'Accélérer le diaporama',
-            'js.interval' => 'Intervalle : {n} s',
+            'js.interval' => 'Vitesse : {level}/{max} ({n} s)',
             'mode' => "Mode d'affichage",
             'swap' => 'Inverser les yeux',
             'fullscreen' => 'Plein écran',
@@ -56,7 +56,7 @@ final class Messages
             'mode_ana-gm' => 'Vert/magenta',
 
             'js.photo_of' => 'Photo {n} sur {total}',
-            'js.interval_set' => 'Intervalle du diaporama : {n} secondes',
+            'js.interval_set' => 'Vitesse du diaporama : {level} sur {max}, une photo toutes les {n} secondes',
             'js.playing' => 'Diaporama lancé',
             'js.paused' => 'Diaporama en pause',
             'js.mode_set' => "Mode d'affichage : {mode}",
