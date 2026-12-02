@@ -196,5 +196,10 @@
  "calib_lensR": "Màu tròng kính phải",
  "calib_pedestal": "Chống bóng mờ (nâng vùng đen)",
  "calib_cancel_light": "Trừ ánh sáng của mắt còn lại",
- "calib_cancel_hint": "Hiệu chỉnh nâng cao: loại khỏi mỗi mắt phần mà hình kia để lọt vào (bật “Chống bóng mờ”). Có thể xóa bóng mờ tốt hơn, hoặc ngược lại tạo bóng mờ âm: hãy thử cả hai. Khi không chọn, kết quả là phương pháp Dubois như tác giả mô tả."
+ "calib_cancel_hint": "Hiệu chỉnh nâng cao: loại khỏi mỗi mắt phần mà hình kia để lọt vào (bật “Chống bóng mờ”). Có thể xóa bóng mờ tốt hơn, hoặc ngược lại tạo bóng mờ âm: hãy thử cả hai. Khi không chọn, kết quả là phương pháp Dubois như tác giả mô tả.",
+ "converge": "Hội tụ",
+ "converge_label": "Độ lệch giữa hai hình",
+ "converge_reset": "Đặt về 0",
+ "converge_hint": "Với ảnh chụp bằng hai ống kính song song, chủ thể thường có viền đỏ và viền lục lam. Kéo thanh trượt (hoặc phím [ và ]) cho đến khi chủ thể chính gần như không còn viền màu: lúc đó nó nằm ở độ sâu của màn hình. Phần mép không chồng nhau sẽ bị cắt.",
+ "js.converge_set": "Hội tụ: {value}"
 }

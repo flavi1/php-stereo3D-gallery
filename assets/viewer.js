@@ -41,7 +41,8 @@
         faster: $('viewer-faster'), interval: $('viewer-interval'),
         vplay: $('viewer-vplay'), vplayIcon: $('viewer-vplay-icon'), seek: $('viewer-seek'), vtime: $('viewer-time'),
         live: $('viewer-live'), status: $('viewer-status'),
-        settings: $('settings'), mode: $('settings-mode'), swap: $('settings-swap'),
+        settings: $('settings'), mode: $('settings-mode'), swap: $('settings-swap'), convergeBox: $('settings-converge-box'), converge: $('settings-converge'),
+        convergeValue: $('settings-converge-value'), convergeReset: $('settings-converge-reset'),
         profileBox: $('settings-profile-box'), profile: $('settings-profile'),
         calibrateBtn: $('settings-calibrate'), deleteBtn: $('settings-delete'),
         exportBtn: $('settings-export'), importBtn: $('settings-import'), importFile: $('settings-import-file'),
@@ -62,6 +63,7 @@
         index: 0,
         mode: '2d',
         swap: false,
+        converge: 0,         // décalage de la vue droite (anaglyphes), fraction de la largeur d'une vue
         intervalIndex: L.DEFAULT_INTERVAL_INDEX,
         profile: { rc: L.DEFAULT_PRESET.rc, gm: L.DEFAULT_PRESET.gm, ab: L.DEFAULT_PRESET.ab }, // id choisi par famille
         custom: [],          // réglages personnels (normalisés)
@@ -87,6 +89,9 @@
             var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
             if (saved.mode && modeLabels[saved.mode]) { state.mode = saved.mode; }
             state.swap = !!saved.swap;
+            if (typeof saved.converge === 'number' && isFinite(saved.converge)) {
+                state.converge = Math.max(-L.CONVERGE_MAX, Math.min(L.CONVERGE_MAX, saved.converge));
+            }
             if (typeof saved.intervalIndex === 'number' && saved.intervalIndex >= 0 &&
                 saved.intervalIndex < L.INTERVALS.length) {
                 state.intervalIndex = saved.intervalIndex;
@@ -111,7 +116,7 @@
     function savePrefs() {
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                mode: state.mode, swap: state.swap, intervalIndex: state.intervalIndex, profile: state.profile
+                mode: state.mode, swap: state.swap, converge: state.converge, intervalIndex: state.intervalIndex, profile: state.profile
             }));
         } catch (e) { /* ignoré */ }
     }
@@ -307,7 +312,7 @@
         el.svg.setAttribute('viewBox', '0 0 ' + vw + ' ' + vh);
         var rects = L.eyeRects(cur.photo.layout, cur.w, cur.h);
         if (L.isAnaglyph(state.mode)) {
-            var g = L.anaglyphGeometry(rects, cur.w, cur.h, vw, vh, state.swap);
+            var g = L.anaglyphGeometry(rects, cur.w, cur.h, vw, vh, state.swap, state.converge);
             eyes.left.group.setAttribute('display', 'none');
             eyes.right.group.setAttribute('display', 'none');
             ana.group.removeAttribute('display');
@@ -689,7 +694,32 @@
     }
 
     // Liste des réglages de la famille du mode courant (préréglages puis réglages personnels).
+    var CONVERGE_STEP = 0.0025;
+
+    function convergeText() {
+        var pct = Math.round(state.converge * 1000) / 10;
+        return (pct > 0 ? '+' : '') + pct.toLocaleString(document.documentElement.lang || undefined) + ' %';
+    }
+
+    function syncConverge() {
+        el.convergeBox.hidden = !L.isAnaglyph(state.mode);
+        el.converge.value = Math.round(state.converge / CONVERGE_STEP);
+        var text = convergeText();
+        el.converge.setAttribute('aria-valuetext', text);
+        el.convergeValue.textContent = text;
+    }
+
+    function setConverge(value, announce) {
+        var steps = Math.round(value / CONVERGE_STEP);
+        state.converge = Math.max(-L.CONVERGE_MAX, Math.min(L.CONVERGE_MAX, steps * CONVERGE_STEP));
+        syncConverge();
+        render();
+        savePrefs();
+        if (announce) { say(el.status, fmt(t.converge_set, { value: convergeText() })); }
+    }
+
     function syncProfileBox() {
+        syncConverge();
         var family = L.familyOf(state.mode);
         el.profileBox.hidden = !family;
         if (!family) { return; }
@@ -911,6 +941,8 @@
             if (isMovie()) { toggleVideo(); } else { setPlaying(!state.playing, true); }
         } else if ((key === 'f' || key === 'F') && !isTextTarget(target)) {
             toggleFullscreen();
+        } else if ((key === '[' || key === ']') && L.isAnaglyph(state.mode) && !isTextTarget(target)) {
+            setConverge(state.converge + (key === ']' ? CONVERGE_STEP : -CONVERGE_STEP), true);
         } else if ((key === 'm' || key === 'M') && !isTextTarget(target)) {
             cycleMode();
         } else {
@@ -1170,6 +1202,8 @@
             savePrefs();
             say(el.settingsStatus, state.swap ? t.swap_on : t.swap_off);
         });
+        el.converge.addEventListener('input', function () { setConverge(el.converge.value * CONVERGE_STEP, false); });
+        el.convergeReset.addEventListener('click', function () { setConverge(0, false); });
         el.profile.addEventListener('change', function () { setProfile(el.profile.value, true); });
         el.settingsClose.addEventListener('click', function () { el.settings.close(); });
         el.calibrateBtn.addEventListener('click', openCalibration);

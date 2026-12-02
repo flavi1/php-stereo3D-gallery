@@ -287,3 +287,20 @@ test('anti-fantômes : relève le noir sans toucher au blanc', () => {
     assert.ok(black.some((v) => v > 0.1), `noir relevé : ${black}`);
     for (const v of L.mixPixel(m, [1, 1, 1], [1, 1, 1])) { assert.ok(Math.abs(v - 1) < 0.02); }
 });
+
+test('convergence : la vue droite glisse, la zone de recouvrement est rognée', () => {
+    const rects = L.eyeRects('hsbs', 4608, 2592);
+    const base = L.anaglyphGeometry(rects, 4608, 2592, 1280, 720, false, 0);
+    const g = L.anaglyphGeometry(rects, 4608, 2592, 1280, 720, false, 0.02);   // +2 % de 1280 px = 26 px
+    assert.equal(g.shift.dx, base.shift.dx + 26);
+    assert.equal(g.clip.x, base.clip.x + 26);
+    assert.equal(g.clip.w, base.clip.w - 26);
+    const n = L.anaglyphGeometry(rects, 4608, 2592, 1280, 720, false, -0.02);
+    assert.equal(n.shift.dx, base.shift.dx - 26);
+    assert.equal(n.clip.x, base.clip.x);
+    assert.equal(n.clip.w, base.clip.w - 26);
+    const big = L.anaglyphGeometry(rects, 4608, 2592, 1280, 720, false, 5);     // borné
+    assert.equal(big.shift.dx, base.shift.dx + Math.round(L.CONVERGE_MAX * 1278));
+    const flat = L.anaglyphGeometry(L.eyeRects('2d', 800, 600), 800, 600, 1600, 900, false, 0.05);
+    assert.deepEqual([flat.shift.dx + 0, flat.shift.dy + 0], [0, 0], 'aucun effet en 2D');
+});

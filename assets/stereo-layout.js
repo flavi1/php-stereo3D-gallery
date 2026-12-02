@@ -151,6 +151,7 @@
     var PRESET_IDS = ['rc-dubois', 'rc-color', 'rc-gray', 'gm-color', 'ab-color'];
     var DEFAULT_PRESET = { rc: 'rc-dubois', gm: 'gm-color', ab: 'ab-color' };
 
+    var CONVERGE_MAX = 0.06; // ± 6 % de la largeur d'une vue
     var LIMITS = { gain: [0.4, 1.6], ghost: [0, 0.6], saturation: [0, 1], pedestal: [0, 0.5] };
 
     function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
@@ -403,7 +404,7 @@
      * (image), le filtre décale la vue droite sur la vue gauche (shift), la sortie est rognée à
      * la zone de la vue gauche (clip). Tout est arrondi au pixel pour que le décalage soit net.
      */
-    function anaglyphGeometry(rects, imgW, imgH, vw, vh, swap) {
+    function anaglyphGeometry(rects, imgW, imgH, vw, vh, swap, converge) {
         var f = contain(rects.aspect, vw, vh);
         var clip = r(Math.round(f.x), Math.round(f.y), Math.max(1, Math.round(f.w)), Math.max(1, Math.round(f.h)));
         var a = swap ? rects.right : rects.left;
@@ -412,6 +413,14 @@
         var sy = clip.h / a.h;
         var shift = { dx: -(b.x - a.x) * sx, dy: -(b.y - a.y) * sy };
         var image = r(clip.x - a.x * sx, clip.y - a.y * sy, imgW * sx, imgH * sy);
+        // Convergence : la vue droite glisse de « converge » (fraction de la largeur d'une vue) vers la
+        // droite, pour caler le sujet à la profondeur de l'écran ; on ne garde que la zone où les deux
+        // vues se recouvrent (comme « recadrer sur la zone de recouvrement » en retouche).
+        var extra = Math.round(clamp(converge || 0, -CONVERGE_MAX, CONVERGE_MAX) * clip.w);
+        if (extra !== 0 && Math.abs(extra) < clip.w / 2 && (shift.dx !== 0 || shift.dy !== 0)) {
+            shift = { dx: shift.dx + extra, dy: shift.dy };
+            clip = extra > 0 ? r(clip.x + extra, clip.y, clip.w - extra, clip.h) : r(clip.x, clip.y, clip.w + extra, clip.h);
+        }
         // L'interpolation de l'image mélange la dernière colonne d'une vue avec la première de
         // l'autre : on rogne 1 px de chaque côté, sur l'axe où les deux vues se touchent.
         if (shift.dx !== 0 && clip.w > 4) { clip = r(clip.x + 1, clip.y, clip.w - 2, clip.h); }
@@ -446,6 +455,7 @@
         PRESET_IDS: PRESET_IDS,
         DEFAULT_PRESET: DEFAULT_PRESET,
         LENS_BASE: LENS_BASE,
+        CONVERGE_MAX: CONVERGE_MAX,
         lensMatrices: lensMatrices,
         lensTransmission: lensTransmission,
         LIMITS: LIMITS,

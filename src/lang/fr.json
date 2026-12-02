@@ -196,5 +196,10 @@
  "calib_lensR": "Couleur de la lentille droite",
  "calib_pedestal": "Anti-fantômes (relève les noirs)",
  "calib_cancel_light": "Soustraire la lumière de l’autre œil",
- "calib_cancel_hint": "Correction avancée : retire de chaque œil ce que l’autre image lui laisse voir (active « Anti-fantômes »). Elle peut mieux effacer les fantômes, ou au contraire créer un fantôme en négatif : essayez avec et sans. Sans cette case, c’est la méthode de Dubois telle qu’il la décrit."
+ "calib_cancel_hint": "Correction avancée : retire de chaque œil ce que l’autre image lui laisse voir (active « Anti-fantômes »). Elle peut mieux effacer les fantômes, ou au contraire créer un fantôme en négatif : essayez avec et sans. Sans cette case, c’est la méthode de Dubois telle qu’il la décrit.",
+ "converge": "Convergence",
+ "converge_label": "Décalage des deux vues",
+ "converge_reset": "Remettre à zéro",
+ "converge_hint": "Pour les photos prises avec deux objectifs parallèles, le sujet a souvent une frange rouge et une frange cyan. Déplacez le curseur (ou les touches [ et ]) jusqu’à ce que le sujet principal n’ait presque plus de bord coloré : il est alors à la profondeur de l’écran. Les bords sans recouvrement sont rognés.",
+ "js.converge_set": "Convergence : {value}"
 }

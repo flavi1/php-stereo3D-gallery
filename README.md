@@ -36,6 +36,10 @@ Raccourcis (actifs seulement dans la visionneuse) : `←` `→` photo précéden
 
 La barre de contrôles se masque après 5 s sans mouvement de souris.
 
+### Convergence (anaglyphes)
+
+Les photos prises avec deux objectifs parallèles mettent tout le sujet « devant » l'écran : il porte une frange rouge et une frange cyan et se fond mal. Comme dans tout logiciel d'anaglyphes, il faut caler le sujet à la profondeur de l'écran en décalant une vue par rapport à l'autre. **Réglages ▸ Convergence** (ou les touches `[` et `]`, par pas de 0,25 %, ± 6 % de la largeur d'une vue, mémorisé par le navigateur) décale la vue droite et rogne les bords sans recouvrement. On règle jusqu'à ce que le sujet principal n'ait presque plus de bord coloré.
+
 ### Réglage des couleurs des anaglyphes
 
 Le préréglage par défaut (rouge/cyan **Dubois**) est un bon compromis, mais il suppose des primaires d'écran et des filtres de lunettes « typiques » : sur un autre écran ou avec d'autres lunettes, on voit un peu de rouge ou de cyan en double (fantôme). Pour le papier, les préréglages fixes suffisent ; pour un écran, mieux vaut un réglage personnel.

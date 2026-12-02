@@ -274,6 +274,17 @@ foreach ($modes as $displayMode) {
         </div>
         <label class="panel__check"><input type="checkbox" id="settings-swap"> <?= $e($t['swap']) ?></label>
 
+        <fieldset id="settings-converge-box" class="panel__box" hidden>
+            <legend><?= $e($t['converge']) ?></legend>
+            <div class="calib__row">
+                <label for="settings-converge"><?= $e($t['converge_label']) ?></label>
+                <input type="range" id="settings-converge" min="-24" max="24" step="1" value="0">
+                <span id="settings-converge-value" class="calib__value" aria-hidden="true"></span>
+            </div>
+            <p class="calib__hint"><?= $e($t['converge_hint']) ?></p>
+            <button type="button" id="settings-converge-reset" class="btn"><?= $e($t['converge_reset']) ?></button>
+        </fieldset>
+
         <fieldset id="settings-profile-box" class="panel__box" hidden>
             <legend><?= $e($t['profile']) ?></legend>
             <div class="panel__row">

@@ -196,5 +196,10 @@
  "calib_lensR": "Right lens colour",
  "calib_pedestal": "Anti-ghosting (lifts the blacks)",
  "calib_cancel_light": "Subtract the other eye’s light",
- "calib_cancel_hint": "Advanced correction: removes from each eye what the other image lets it see (enables “Anti-ghosting”). It can erase ghosts better or, on the contrary, create a negative ghost: try with and without. Without this box, the result is Dubois’ method as he describes it."
+ "calib_cancel_hint": "Advanced correction: removes from each eye what the other image lets it see (enables “Anti-ghosting”). It can erase ghosts better or, on the contrary, create a negative ghost: try with and without. Without this box, the result is Dubois’ method as he describes it.",
+ "converge": "Convergence",
+ "converge_label": "Shift between the two views",
+ "converge_reset": "Reset to zero",
+ "converge_hint": "For photos taken with two parallel lenses, the subject often has a red and a cyan fringe. Move the slider (or the [ and ] keys) until the main subject has almost no coloured edge: it is then at screen depth. Edges with no overlap are cropped.",
+ "js.converge_set": "Convergence: {value}"
 }
