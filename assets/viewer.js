@@ -179,36 +179,52 @@
             id: id, filterUnits: 'userSpaceOnUse', primitiveUnits: 'userSpaceOnUse',
             'color-interpolation-filters': 'sRGB'
         });
-        var shift = svgEl('feOffset', { 'in': 'SourceGraphic', result: 'r' });
         var matrix = function (input, result) {
             return svgEl('feColorMatrix', { 'in': input, type: 'matrix', result: result });
         };
         var sum = function (a, b, result) {
             return svgEl('feComposite', { 'in': a, in2: b, operator: 'arithmetic', k1: 0, k2: 1, k3: 1, k4: 0, result: result });
         };
-        var pl = matrix('SourceGraphic', 'pl');
-        var pr = matrix('r', 'pr');
-        var nl = matrix('SourceGraphic', 'nl');
-        var nr = matrix('r', 'nr');
-        var invert = svgEl('feComponentTransfer', { 'in': 'n', result: 'nb' });
-        ['R', 'G', 'B'].forEach(function (c) {
-            invert.appendChild(svgEl('feFunc' + c, { type: 'linear', slope: -2, intercept: 1 }));
-        });
-        var out = svgEl('feComposite', { 'in': 'p', in2: 'nb', operator: 'arithmetic', k1: 0, k2: 2, k3: 1, k4: -1 });
-        [shift, pl, pr, nl, nr, sum('pl', 'pr', 'p'), sum('nl', 'nr', 'n'), invert, out].forEach(function (n) {
-            filter.appendChild(n);
-        });
+        var current = null;
+        // Deux montages, tous deux avec la vue droite décalée sur la vue gauche (feOffset) :
+        //  - simple (Dubois tel que décrit, ancien rendu) : chaque œil est écrêté seul, puis on additionne ;
+        //  - avec soustraction (cancel) : chaque matrice est séparée en parties positive et négative
+        //    (voir splitHalf) et la sortie vaut 2·(P_g + P_d) − 2·(N_g + N_d), écrêtée une seule fois.
+        var build = function (cancel) {
+            current = cancel;
+            filter.textContent = '';
+            var shift = svgEl('feOffset', { 'in': 'SourceGraphic', result: 'r' });
+            var nodes = [shift];
+            if (cancel) {
+                var invert = svgEl('feComponentTransfer', { 'in': 'n', result: 'nb' });
+                ['R', 'G', 'B'].forEach(function (c) {
+                    invert.appendChild(svgEl('feFunc' + c, { type: 'linear', slope: -2, intercept: 1 }));
+                });
+                nodes.push(matrix('SourceGraphic', 'pl'), matrix('r', 'pr'), matrix('SourceGraphic', 'nl'), matrix('r', 'nr'),
+                    sum('pl', 'pr', 'p'), sum('nl', 'nr', 'n'), invert,
+                    svgEl('feComposite', { 'in': 'p', in2: 'nb', operator: 'arithmetic', k1: 0, k2: 2, k3: 1, k4: -1 }));
+            } else {
+                nodes.push(matrix('SourceGraphic', 'pl'), matrix('r', 'pr'), sum('pl', 'pr', 'out'));
+            }
+            nodes.forEach(function (n) { filter.appendChild(n); });
+            return nodes;
+        };
+        var nodes = build(false);
         return {
             node: filter,
-            update: function (matrices, region, offset) {
-                var left = L.splitHalf(matrices.left);
-                var right = L.splitHalf(matrices.right);
-                pl.setAttribute('values', left.pos.join(' '));
-                nl.setAttribute('values', left.neg.join(' '));
-                pr.setAttribute('values', right.pos.join(' '));
-                nr.setAttribute('values', right.neg.join(' '));
-                shift.setAttribute('dx', offset.dx.toFixed(2));
-                shift.setAttribute('dy', offset.dy.toFixed(2));
+            update: function (matrices, region, offset, cancel) {
+                cancel = !!cancel;
+                if (cancel !== current) { nodes = build(cancel); }
+                var set = function (i, values) { nodes[i].setAttribute('values', values.join(' ')); };
+                if (cancel) {
+                    var left = L.splitHalf(matrices.left);
+                    var right = L.splitHalf(matrices.right);
+                    set(1, left.pos); set(2, right.pos); set(3, left.neg); set(4, right.neg);
+                } else {
+                    set(1, matrices.left); set(2, matrices.right);
+                }
+                nodes[0].setAttribute('dx', offset.dx.toFixed(2));
+                nodes[0].setAttribute('dy', offset.dy.toFixed(2));
                 filter.setAttribute('x', region.x.toFixed(2));
                 filter.setAttribute('y', region.y.toFixed(2));
                 filter.setAttribute('width', region.w.toFixed(2));
@@ -295,7 +311,8 @@
             eyes.left.group.setAttribute('display', 'none');
             eyes.right.group.setAttribute('display', 'none');
             ana.group.removeAttribute('display');
-            ana.filter.update(L.buildMatrices(currentProfile()), g.image, g.shift);
+            var prof = currentProfile();
+            ana.filter.update(L.buildMatrices(prof), g.image, g.shift, prof.cancel);
             ana.clipRect.setAttribute('x', g.clip.x);
             ana.clipRect.setAttribute('y', g.clip.y);
             ana.clipRect.setAttribute('width', g.clip.w);
@@ -978,7 +995,7 @@
         sat: { key: 'saturation', id: 'calib-sat' }
     };
     var LENSES = { lensL: 'calib-lensL', lensR: 'calib-lensR' }; // sélecteurs de couleur des lentilles
-    var DRAFT_KEYS = ['gainL', 'gainR', 'ghostL', 'ghostR', 'saturation', 'pedestal', 'lensL', 'lensR'];
+    var DRAFT_KEYS = ['gainL', 'gainR', 'ghostL', 'ghostR', 'saturation', 'pedestal', 'lensL', 'lensR', 'cancel'];
     var PATTERN = { w: 600, h: 400, light: '#ffffff', bg: '#808080' };
 
     function buildCalibScene() {
@@ -1025,7 +1042,8 @@
         calib.filter.update(
             L.buildMatrices(calib.draft),
             { x: 0, y: 0, w: PATTERN.w * 2, h: PATTERN.h },
-            { dx: -PATTERN.w, dy: 0 }
+            { dx: -PATTERN.w, dy: 0 },
+            calib.draft.cancel
         );
         Object.keys(SLIDERS).forEach(function (name) {
             var input = $(SLIDERS[name].id);
@@ -1036,6 +1054,8 @@
             input.closest('.calib__row').querySelector('.calib__value').textContent = text;
         });
         Object.keys(LENSES).forEach(function (key) { $(LENSES[key]).value = calib.draft[key]; });
+        $('calib-subtract').checked = !!calib.draft.cancel;
+        $('calib-pedestal').closest('.calib__row').classList.toggle('is-off', !calib.draft.cancel);
     }
 
     function syncCalibTest() {
@@ -1056,7 +1076,8 @@
         calib.draft = L.normalizeProfile({
             id: 'draft', name: isCustom(base) ? base.name : t.calib_default_name, base: lensBase,
             gainL: base.gainL, gainR: base.gainR, saturation: base.saturation, pedestal: base.pedestal || 0,
-            lensL: fromLens ? base.lensL : preset.lensL, lensR: fromLens ? base.lensR : preset.lensR
+            lensL: fromLens ? base.lensL : preset.lensL, lensR: fromLens ? base.lensR : preset.lensR,
+            cancel: !!base.cancel
         });
         calib.start = Object.assign({}, calib.draft, { id: base.id, name: base.name });
         if (!calib.built) { buildCalibScene(); }
@@ -1090,7 +1111,8 @@
         var saved = L.normalizeProfile({
             id: existing ? existing.id : newProfileId(), name: name, base: calib.draft.base,
             gainL: calib.draft.gainL, gainR: calib.draft.gainR, saturation: calib.draft.saturation,
-            pedestal: calib.draft.pedestal, lensL: calib.draft.lensL, lensR: calib.draft.lensR
+            pedestal: calib.draft.pedestal, lensL: calib.draft.lensL, lensR: calib.draft.lensR,
+            cancel: calib.draft.cancel
         });
         state.custom = state.custom.filter(function (p) { return p.id !== saved.id; }).concat([saved]);
         saveProfiles();
@@ -1173,6 +1195,11 @@
                 calib.draft = L.normalizeProfile(calib.draft);
                 renderCalibration();
             });
+        });
+        $('calib-subtract').addEventListener('change', function (event) {
+            calib.draft.cancel = event.target.checked;
+            calib.draft = L.normalizeProfile(calib.draft);
+            renderCalibration();
         });
         Array.prototype.forEach.call(document.querySelectorAll('input[name="calib-test"]'), function (radio) {
             radio.addEventListener('change', syncCalibTest);

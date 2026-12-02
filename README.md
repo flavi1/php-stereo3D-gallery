@@ -43,14 +43,15 @@ Le préréglage par défaut (rouge/cyan **Dubois**) est un bon compromis, mais i
 Dans **Réglages ▸ Calibrer à partir de ce réglage…**, vous indiquez la **couleur de chaque lentille** (la teinte que prend un carré blanc vu à travers elle) avec deux sélecteurs de couleur. Les valeurs de départ sont celles de lunettes en carton (rouge/cyan, vert/magenta, ambre/bleu). Le programme calcule alors les matrices par moindres carrés dans l'espace XYZ, comme la méthode de Dubois, mais avec vos lentilles à la place de spectres mesurés : une lentille qui laisse passer un peu de l'autre couleur est compensée. Un motif de test envoie un carré clair à un seul œil ; vous le regardez avec l'autre œil et ajustez jusqu'à ce qu'il disparaisse :
 
 - **Couleurs des lentilles** : ajouter à une lentille un peu de la teinte de l'autre augmente la correction du fantôme ;
-- **Anti-fantômes** : relève les noirs (idée de Sanftmann et Weiskopf, 2011) pour laisser de la marge aux soustractions de lumière, que l'écran ne peut pas faire sous zéro, au prix d'un peu de contraste ;
+- **Soustraire la lumière de l'autre œil** (case décochée par défaut) : correction avancée, qui retire de chaque œil ce que l'autre image lui laisse voir. Décochée, chaque œil est écrêté seul puis les deux sont additionnés, comme dans le protocole de Dubois et dans les premières versions ; cochée, le calcul est exact mais peut créer un fantôme en négatif si la couleur des lentilles ne correspond pas aux vôtres. Essayez avec et sans ;
+- **Anti-fantômes** (avec la soustraction) : relève les noirs (idée de Sanftmann et Weiskopf, 2011) pour laisser de la marge aux soustractions de lumière, que l'écran ne peut pas faire sous zéro, au prix d'un peu de contraste ;
 - **Intensité** de chaque œil, et **saturation** (de la couleur au noir et blanc, contre la rivalité rétinienne).
 
 Le réglage est nommé, enregistré dans le navigateur (`localStorage`) et proposé dans un second menu « Mes réglages ». Il peut être exporté et importé en fichier JSON pour être copié sur un autre appareil ; un fichier importé est validé et borné.
 
 Limites : les matrices sont appliquées aux valeurs sRGB telles quelles (Dubois les conçoit pour de la lumière linéaire). Le filtre SVG en espace linéaire écraserait les ombres, car ses résultats intermédiaires tiennent sur 8 bits (mesuré : 4 niveaux distincts au lieu de 28 dans les ombres). Le calibrage reste perceptuel et ne remplace pas une mesure au spectromètre.
 
-Le calcul est exact : la photo entière est dessinée une fois, un seul filtre SVG décale la vue droite sur la vue gauche et applique les matrices, dont les coefficients négatifs (Dubois) sont soustraits avant l'unique écrêtage final. Il n'y a ni canvas ni mode de fusion CSS.
+La photo entière est dessinée une fois, un seul filtre SVG décale la vue droite sur la vue gauche et applique les matrices : chaque œil est écrêté seul puis additionné (Dubois), ou, avec la soustraction entre les yeux, les parties négatives sont retranchées avant l'unique écrêtage final. Il n'y a ni canvas ni mode de fusion CSS.
 
 ## Périodes, sélection et diaporamas
 

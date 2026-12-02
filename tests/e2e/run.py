@@ -33,10 +33,13 @@ DUBOIS_LEFT = [0.437, 0.449, 0.164, -0.062, -0.062, -0.024, -0.048, -0.05, -0.01
 DUBOIS_RIGHT = [-0.011, -0.032, -0.007, 0.377, 0.761, 0.009, -0.026, -0.093, 1.234]
 
 
-def dubois(left, right):
+def dubois(left, right, cancel=False):
+    """Dubois : chaque œil écrêté seul puis additionné ; avec cancel, somme exacte écrêtée une fois."""
     out = []
     for row in range(3):
-        v = sum(DUBOIS_LEFT[row * 3 + k] * left[k] / 255 for k in range(3)) + sum(DUBOIS_RIGHT[row * 3 + k] * right[k] / 255 for k in range(3))
+        a = sum(DUBOIS_LEFT[row * 3 + k] * left[k] / 255 for k in range(3))
+        b = sum(DUBOIS_RIGHT[row * 3 + k] * right[k] / 255 for k in range(3))
+        v = a + b if cancel else max(0, min(1, a)) + max(0, min(1, b))
         out.append(round(max(0, min(1, v)) * 255))
     return out
 
@@ -313,7 +316,7 @@ def run_checks(page, c: Checker, args, base: str) -> None:
         set_mode(page, mode)
         info = ana_info(page)
         c.check(not info["hidden"] and info["eyesHidden"], f"{mode} : une seule couche filtrée, yeux séparés masqués")
-        c.check(info["matrices"] == 4 and abs(info["imgW"] - 2560) < 1 and abs(info["dx"] + 1280) < 1 and abs(info["regionW"] - 2560) < 1, f"{mode} : photo entière, vue droite ramenée sur la gauche ({info['dx']:.0f})")
+        c.check(info["matrices"] == 2 and abs(info["imgW"] - 2560) < 1 and abs(info["dx"] + 1280) < 1 and abs(info["regionW"] - 2560) < 1, f"{mode} : photo entière, vue droite ramenée sur la gauche ({info['dx']:.0f})")
         c.check(abs(info["clipW"] - 1278) < 1 and abs(info["clipH"] - 720) < 1, f"{mode} : rognée à la vue gauche")
         shot(mode)
     c.check(page.evaluate("getComputedStyle(document.querySelector('#viewer-svg .ana image')).mixBlendMode") == "normal", "aucun mode de fusion CSS (le filtre fait la somme)")
@@ -496,8 +499,12 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     page.wait_for_function("document.getElementById('calib').open")
     c.check(page.get_attribute("#calib", "aria-labelledby") == "calib-title", "calibrage : boîte nommée")
     c.check(page.input_value("#calib-name") == "Mon écran", "nom proposé par défaut")
-    c.check(page.is_visible("#calib-lensL") and page.is_visible("#calib-lensR") and page.is_visible("#calib-pedestal") and page.is_visible("#calib-gainL")
-            and not page.is_visible("#calib-gainR") and not page.is_visible("#calib-sat"), "test 1 : sélecteurs de lentilles, anti-fantômes, intensité de l'œil gauche")
+    c.check(page.is_visible("#calib-lensL") and page.is_visible("#calib-lensR") and page.is_visible("#calib-gainL")
+            and not page.is_visible("#calib-gainR") and not page.is_visible("#calib-sat"), "test 1 : sélecteurs de lentilles, intensité de l'œil gauche")
+    c.check(page.is_visible("#calib-subtract") and not page.is_checked("#calib-subtract") and not page.is_visible("#calib-pedestal"), "soustraction entre les yeux : décochée par défaut, anti-fantômes masqué")
+    page.check("#calib-subtract")
+    c.check(page.is_visible("#calib-pedestal"), "avec la soustraction, l'anti-fantômes apparaît")
+    page.uncheck("#calib-subtract")
     c.check(page.input_value("#calib-lensL") == "#ff2d2d" and page.input_value("#calib-lensR") == "#2dd2ff", "couleurs de départ des lentilles rouge/cyan")
     c.check("rouge" in page.inner_text(".calib__row:nth-of-type(2) label") or "rouge" in page.inner_text("#calib"), "les noms de couleur suivent la famille (rouge)")
     page.check("input[name=calib-test][value=gray]")
@@ -512,7 +519,7 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     cx, cy = int(box["x"] + box["width"] / 2), int(box["y"] + box["height"] / 2)
     bg = img.getpixel((int(box["x"] + 10), int(box["y"] + 10)))
     sq = img.getpixel((cx, cy))
-    c.check(close_to(bg, (128, 128, 128), 3) and sq[0] > 200 and sq[0] > sq[1] + 60, f"motif de test : fond {bg}, carré rouge {sq}")
+    c.check(close_to(bg, (128, 128, 128), 6) and sq[0] > 200 and sq[0] > sq[1] + 60, f"motif de test : fond {bg}, carré rouge {sq}")
     shot("calibrage")
     axe("calibrage ouvert", "#calib")
     page.eval_on_selector("#calib-gainL", "e => { e.value = 0.5; e.dispatchEvent(new Event('input', {bubbles: true})); }")

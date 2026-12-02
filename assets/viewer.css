@@ -252,3 +252,5 @@ a.btn { text-decoration: none; display: inline-block; }
 .calib__row--color { grid-template-columns: 1fr auto; align-items: center; }
 .calib__row--color input[type=color] { width: 4rem; height: 2.5rem; padding: 0; border: 1px solid currentColor; background: none; cursor: pointer; }
 .calib__svg { position: sticky; top: 0; }
+.calib__row.is-off { display: none; }
+.calib__row--check { display: block; }

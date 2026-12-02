@@ -194,5 +194,7 @@
  "calib_lens_hint": "Couleur de chaque lentille : la teinte que prend un carré blanc vu à travers elle. Les valeurs de départ sont celles de lunettes en carton ; ajustez-les jusqu’à ce que le carré de test disparaisse.",
  "calib_lensL": "Couleur de la lentille gauche",
  "calib_lensR": "Couleur de la lentille droite",
- "calib_pedestal": "Anti-fantômes (relève les noirs)"
+ "calib_pedestal": "Anti-fantômes (relève les noirs)",
+ "calib_cancel_light": "Soustraire la lumière de l’autre œil",
+ "calib_cancel_hint": "Correction avancée : retire de chaque œil ce que l’autre image lui laisse voir (active « Anti-fantômes »). Elle peut mieux effacer les fantômes, ou au contraire créer un fantôme en négatif : essayez avec et sans. Sans cette case, c’est la méthode de Dubois telle qu’il la décrit."
 }

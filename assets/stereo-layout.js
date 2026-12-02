@@ -166,7 +166,7 @@
         if (!Object.prototype.hasOwnProperty.call(BASES, id)) { return null; }
         return {
             id: id, family: BASES[id].family, base: id,
-            gainL: 1, gainR: 1, ghostL: 0, ghostR: 0, saturation: 1, pedestal: 0,
+            gainL: 1, gainR: 1, ghostL: 0, ghostR: 0, saturation: 1, pedestal: 0, cancel: false,
             lensL: lensDefault(id, 'left'), lensR: lensDefault(id, 'right')
         };
     }
@@ -199,6 +199,7 @@
             ghostL: num(raw.ghostL, 0, LIMITS.ghost), ghostR: num(raw.ghostR, 0, LIMITS.ghost),
             saturation: num(raw.saturation, 1, LIMITS.saturation),
             pedestal: num(raw.pedestal, 0, LIMITS.pedestal),
+            cancel: raw.cancel === true,
             lensL: hexOr(raw.lensL, lensDefault(raw.base, 'left')),
             lensR: hexOr(raw.lensR, lensDefault(raw.base, 'right'))
         };
@@ -353,8 +354,22 @@
         return { pos: pos.concat(ALPHA_ROW), neg: neg.concat(ALPHA_ROW) };
     }
 
-    /** Pixel de sortie attendu (entrées et sorties dans [0, 1]) : référence mathématique exacte. */
-    function mixPixel(matrices, left, right) {
+    /**
+     * Pixel de sortie attendu (entrées et sorties dans [0, 1]).
+     *  - cancel faux (méthode de Dubois telle qu'il la décrit, et ancien rendu) : chaque œil est calculé
+     *    et écrêté à [0, 1] seul, puis les deux sont additionnés (et écrêtés) ; un coefficient négatif
+     *    n'agit que dans sa propre image ;
+     *  - cancel vrai : référence mathématique exacte, la lumière négative d'un œil est soustraite à l'autre.
+     */
+    function mixPixel(matrices, left, right, cancel) {
+        if (!cancel) {
+            var one = function (m, c, row) {
+                return clamp(m[row * 5] * c[0] + m[row * 5 + 1] * c[1] + m[row * 5 + 2] * c[2] + m[row * 5 + 4], 0, 1);
+            };
+            return [0, 1, 2].map(function (row) {
+                return clamp(one(matrices.left, left, row) + one(matrices.right, right, row), 0, 1);
+            });
+        }
         var out = [];
         for (var row = 0; row < 3; row++) {
             var v = matrices.left[row * 5 + 4] + matrices.right[row * 5 + 4];

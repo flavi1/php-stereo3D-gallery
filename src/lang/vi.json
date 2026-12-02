@@ -194,5 +194,7 @@
  "calib_lens_hint": "Màu của mỗi tròng kính: màu mà một ô vuông trắng có khi nhìn qua nó. Giá trị ban đầu là của kính bìa cứng thông thường; hãy chỉnh cho đến khi ô vuông kiểm tra biến mất.",
  "calib_lensL": "Màu tròng kính trái",
  "calib_lensR": "Màu tròng kính phải",
- "calib_pedestal": "Chống bóng mờ (nâng vùng đen)"
+ "calib_pedestal": "Chống bóng mờ (nâng vùng đen)",
+ "calib_cancel_light": "Trừ ánh sáng của mắt còn lại",
+ "calib_cancel_hint": "Hiệu chỉnh nâng cao: loại khỏi mỗi mắt phần mà hình kia để lọt vào (bật “Chống bóng mờ”). Có thể xóa bóng mờ tốt hơn, hoặc ngược lại tạo bóng mờ âm: hãy thử cả hai. Khi không chọn, kết quả là phương pháp Dubois như tác giả mô tả."
 }

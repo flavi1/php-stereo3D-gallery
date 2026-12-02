@@ -106,9 +106,23 @@ test('Dubois : un blanc reste blanc', () => {
     assert.deepEqual(byte(L.mixPixel(m, [1, 1, 1], [1, 1, 1])), [255, 255, 255]);
 });
 
-test('Dubois : rouge à gauche, cyan à droite (valeur mesurée dans Chrome : 101, 181, 255)', () => {
+test('Dubois : rouge à gauche, cyan à droite (chaque œil écrêté seul, comme dans son protocole)', () => {
     const m = L.buildMatrices(L.presetProfile('rc-dubois'));
-    assert.deepEqual(byte(L.mixPixel(m, [1, 0, 0], [0, 1, 1])), [101, 181, 255]);
+    assert.deepEqual(byte(L.mixPixel(m, [1, 0, 0], [0, 1, 1])), [111, 196, 255]);
+    // avec soustraction entre les yeux (cancel), le même pixel est plus sombre
+    assert.deepEqual(byte(L.mixPixel(m, [1, 0, 0], [0, 1, 1], true)), [101, 181, 255]);
+});
+
+test('sans soustraction, un coefficient négatif ne change rien hors de son image', () => {
+    const m = L.buildMatrices(L.presetProfile('rc-dubois'));
+    // l’image gauche claire n’enlève rien au vert et au bleu venus de l’image droite
+    const a = L.mixPixel(m, [1, 1, 1], [0.5, 0.5, 0.5]);
+    const b = L.mixPixel(m, [0, 0, 0], [0.5, 0.5, 0.5]);
+    near(a[1], b[1]); near(a[2], b[2]);
+    assert.ok(L.mixPixel(m, [1, 1, 1], [0.5, 0.5, 0.5], true)[1] < b[1], 'avec soustraction, le vert diminue');
+    assert.equal(L.presetProfile('rc-dubois').cancel, false);
+    assert.equal(L.normalizeProfile({ id: 'a', base: 'rc-dubois', cancel: 'oui' }).cancel, false);
+    assert.equal(L.normalizeProfile({ id: 'a', base: 'rc-dubois', cancel: true }).cancel, true);
 });
 
 test('rouge/cyan couleur : le rouge vient de l’œil gauche, vert et bleu de l’œil droit', () => {
@@ -125,10 +139,10 @@ test('gain : multiplie l’intensité de son œil seulement', () => {
 test('suppression du fantôme : retire la luminance de l’autre image du canal de l’œil', () => {
     const m = L.buildMatrices({ ...L.presetProfile('rc-color'), ghostL: 0.2, ghostR: 0.1 });
     assert.deepEqual(
-        byte(L.mixPixel(m, [0.8, 0.8, 0.8], [0.5, 0.5, 0.5])),
+        byte(L.mixPixel(m, [0.8, 0.8, 0.8], [0.5, 0.5, 0.5], true)),
         byte([0.8 - 0.2 * 0.5, 0.5 - 0.1 * 0.8, 0.5 - 0.1 * 0.8])
     );
-    for (const v of L.mixPixel(m, [0, 0, 0], [1, 1, 1])) { assert.ok(v >= 0 && v <= 1); }
+    for (const v of L.mixPixel(m, [0, 0, 0], [1, 1, 1], true)) { assert.ok(v >= 0 && v <= 1); }
 });
 
 test('saturation 0 : l’œil ne voit plus que la luminance', () => {
@@ -148,7 +162,7 @@ test('la chaîne du filtre SVG (demi-échelle, soustraction inversée) donne le 
         const m = L.buildMatrices(p);
         for (const l of samples) {
             for (const r of samples) {
-                const exact = L.mixPixel(m, l, r);
+                const exact = L.mixPixel(m, l, r, true);
                 const chain = L.mixPixelFiltered(m, l, r);
                 exact.forEach((v, i) => near(chain[i], v, 0.0025));
             }
@@ -254,8 +268,8 @@ test('lentilles qui fuient : la couleur des lentilles réduit le fantôme dans l
     const bg = [0.4, 0.4, 0.4];
     const leak = (profile) => {
         const m = L.buildMatrices(profile);
-        const withSquare = L.mixPixel(m, [1, 1, 1], bg);
-        const without = L.mixPixel(m, bg, bg);
+        const withSquare = L.mixPixel(m, [1, 1, 1], bg, true);
+        const without = L.mixPixel(m, bg, bg, true);
         // ce que l'œil droit voit de plus quand l'image gauche contient le carré blanc
         return Math.abs(eyeSees(trueR, withSquare) - eyeSees(trueR, without));
     };
@@ -269,7 +283,7 @@ test('lentilles qui fuient : la couleur des lentilles réduit le fantôme dans l
 test('anti-fantômes : relève le noir sans toucher au blanc', () => {
     const base = L.presetProfile('rc-lens');
     const m = L.buildMatrices({ ...base, pedestal: 0.3 });
-    const black = L.mixPixel(m, [0, 0, 0], [0, 0, 0]);
+    const black = L.mixPixel(m, [0, 0, 0], [0, 0, 0], true);
     assert.ok(black.some((v) => v > 0.1), `noir relevé : ${black}`);
     for (const v of L.mixPixel(m, [1, 1, 1], [1, 1, 1])) { assert.ok(Math.abs(v - 1) < 0.02); }
 });

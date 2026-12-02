@@ -331,6 +331,10 @@ foreach ($modes as $displayMode) {
                         <span class="calib__value" aria-hidden="true"></span>
                     </div>
                 <?php endforeach; ?>
+                <div class="calib__row calib__row--check" data-tests="ghostR ghostL gray">
+                    <label class="panel__check"><input type="checkbox" id="calib-subtract"> <?= $e($t['calib_cancel_light']) ?></label>
+                    <p class="calib__hint"><?= $e($t['calib_cancel_hint']) ?></p>
+                </div>
                 <p id="calib-message" class="panel__status" role="status"></p>
             </div>
         </div>
