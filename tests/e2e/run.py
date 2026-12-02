@@ -9,6 +9,7 @@ Sans --gallery, une galerie synthétique est générée dans un dossier temporai
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import socket
@@ -61,6 +62,9 @@ def make_gallery(base: Path) -> None:
     tab.paste(eye(-5, (480, 270)).resize((960, 270)), (0, 0))
     tab.paste(eye(5, (480, 270)).resize((960, 270)), (0, 270))
     tab.save(base / "2026/11/30/11_42_10.3D.HTAB.jpg")
+    for day, name in (("2026/11/29", "09_00_00.jpg"), ("2026/12/01", "08_00_00.jpg")):
+        (base / day).mkdir(parents=True)
+        mono.save(base / day / name)
     # bandes de couleurs exactes (gauche | droite) pour vérifier les pixels des anaglyphes
     (base / "couleurs").mkdir()
     bands = Image.new("RGB", (400, 200))
@@ -130,6 +134,8 @@ def main() -> int:
             page.clock.install()
             page.goto(f"{base}?dir={args.dir}")
             run_checks(page, c, args, base)
+            page.close()
+            run_selection_checks(browser, c, args, base, gallery, tmp, env)
             browser.close()
     finally:
         server.terminate()
@@ -235,7 +241,7 @@ def run_checks(page, c: Checker, args, base: str) -> None:
             c.check(res == [], f"axe ({label}) : {res}")
 
     print("Page de galerie")
-    c.check(page.locator("a.skip-link").count() == 1, "lien d'évitement présent")
+    c.check(page.locator("a.skip-link").count() == 2, "liens d'évitement : contenu et panneau")
     c.check(page.locator("main#main").count() == 1 and page.locator("h1").count() == 1, "un <main> et un <h1>")
     c.check(page.locator("nav[aria-label] [aria-current=page]").count() == 1, "fil d'Ariane avec aria-current")
     thumbs = page.locator("a.thumb")
@@ -256,7 +262,7 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     c.check(page.locator("dialog#viewer").count() == 0, "la visionneuse n'est pas un <dialog> natif")
     c.check(page.get_attribute("#viewer", "role") == "dialog" and page.get_attribute("#viewer", "aria-modal") == "true", "role=dialog et aria-modal")
     c.check(page.get_attribute("#viewer", "aria-labelledby") == "viewer-title", "boîte nommée par son titre")
-    c.check(page.evaluate("document.querySelector('main').inert && document.querySelector('header').inert && document.querySelector('.skip-link').inert"), "le reste de la page est inerte")
+    c.check(page.evaluate("!!document.querySelector('main').closest('[inert]') && !!document.querySelector('#panel').closest('[inert]') && document.querySelector('header').inert && document.querySelector('.skip-link').inert"), "le reste de la page est inerte")
     c.check("#photo=" in page.url, "adresse partageable (#photo=…)")
     c.check(page.get_attribute("#viewer-stage", "aria-label").startswith("Photo 1 sur"), "diapositive nommée « Photo 1 sur … »")
     c.check(page.inner_text("#viewer-title").startswith("Photo 1"), "titre de la boîte de dialogue")
@@ -568,6 +574,205 @@ def tmp_json(data) -> str:
     path = Path(tempfile.mkdtemp(prefix="s3d-import-")) / "reglages.json"
     path.write_text(json.dumps({"profiles": data}))
     return str(path)
+
+
+
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tmp: Path, env: dict) -> None:
+    """Période, cases à cocher, enregistrement : en local (éditeur), puis en ligne (visiteur / éditeur connecté)."""
+    errors: list[str] = []
+    ctx = browser.new_context(viewport=VIEW)
+    page = ctx.new_page()
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    period = f"{base}?from=2026-11-29&to=2026-12-01"
+    count = lambda: page.inner_text("#sel-count")  # noqa: E731
+
+    def axe(label: str) -> None:
+        if args.axe and Path(args.axe).is_file():
+            page.evaluate(Path(args.axe).read_text())
+            res = page.evaluate("async () => (await axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa','best-practice']})).violations.map(v => v.id + ': ' + v.nodes.length)")
+            c.check(res == [], f"axe ({label}) : {res}")
+
+    print("Période (local : éditeur)")
+    page.goto(period)
+    c.check(page.locator("a.thumb").count() == 5, "période du 29/11 au 01/12 : 5 photos")
+    c.check(page.locator("h3.day-heading").count() == 3, "un titre par jour")
+    c.check(page.locator("#days-form input[type=checkbox]").count() == 3 and page.locator("#days-apply").is_hidden(), "une case par jour, bouton « Appliquer » inutile avec JavaScript")
+    c.check(page.locator(".pick input").count() == 5 and page.locator(".badge-editor").count() == 1, "cases à cocher sur les vignettes, mode éditeur signalé")
+    c.check(page.locator("#panel[aria-labelledby=panel-title]").count() == 1, "panneau latéral nommé")
+    axe("page période, éditeur")
+    page.uncheck("#days-form input[value='2026-11-30']")
+    page.wait_for_url("**sel=1**")
+    c.check(page.locator("a.thumb").count() == 2 and page.locator("h3.day-heading").count() == 2, "date décochée : ses photos disparaissent")
+    c.check(not page.is_checked("#days-form input[value='2026-11-30']"), "la case reste décochée après rechargement")
+    page.goto(period)
+    page.click("#sel-all")
+    c.check(count() == "5 photo(s) sélectionnée(s)", f"tout sélectionner ({count()})")
+    page.reload()
+    c.check(count() == "5 photo(s) sélectionnée(s)" and page.locator(".pick input:checked").count() == 5, "la sélection survit au rechargement")
+    page.locator(".pick input").first.uncheck()
+    c.check(count() == "4 photo(s) sélectionnée(s)", "une case décochée retire la photo")
+    page.click("#sel-none")
+    c.check(count() == "0 photo(s) sélectionnée(s)" and page.locator(".pick input:checked").count() == 0, "tout désélectionner")
+    page.fill("#ss-title", "Mon test")
+    page.click("#ss-save")
+    page.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('Aucune photo')")
+    c.check(not (gallery / "mon-test.s3d.json").exists(), "enregistrer sans sélection : message, aucun fichier")
+    page.click("#sel-all")
+    page.locator(".pick input").first.uncheck()
+    page.select_option("#ss-speed", "8")
+    page.click("#ss-save")
+    page.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('enregistré')")
+    saved = read_json(gallery / "mon-test.s3d.json")
+    c.check(saved["title"] == "Mon test" and saved["interval"] == 8 and len(saved["photos"]) == 4, "fichier JSON à la racine : titre, vitesse, 4 photos")
+    c.check(saved["from"] == "2026-11-29" and saved["to"] == "2026-12-01" and saved["excluded"] == [], "période enregistrée")
+    c.check(saved["photos"] == sorted(saved["photos"]) and all(not p.startswith("/") for p in saved["photos"]), "chemins relatifs, ordre chronologique")
+    c.check("layout" not in saved and "mode" not in saved, "ni mode ni format 3D dans le fichier")
+    c.check(page.locator("#ss-list li a").count() == 1 and page.locator("#ss-list li button").count() == 2 - 1, "liste : le diaporama apparaît (sans bouton de partage en local)")
+
+    print("Diaporama enregistré (local)")
+    page.goto(f"{base}?show=mon-test")
+    c.check(page.locator("a.thumb").count() == 4, "?show= : les 4 photos")
+    c.check(count() == "4 photo(s) sélectionnée(s)", "le diaporama chargé devient la sélection")
+    c.check(page.input_value("#ss-title") == "Mon test" and page.input_value("#ss-speed") == "8", "titre et vitesse repris")
+    c.check(page.locator("#ss-update").count() == 1 and page.locator("#viewer-share").count() == 0, "« Mettre à jour » présent ; pas de partage en local")
+    c.check(page.get_attribute("a:has-text('Rouvrir la période')", "href").startswith("?from=2026-11-29&to=2026-12-01"), "lien pour rouvrir la période")
+    page.click("#slideshow-play")
+    page.wait_for_function("() => !document.querySelector('#viewer').hidden")
+    page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    c.check("8 s" in page.inner_text("#viewer-interval"), f"vitesse enregistrée appliquée ({page.inner_text('#viewer-interval')})")
+    c.check(page.get_attribute("#viewer-play", "aria-label").startswith("Mettre"), "le diaporama est lancé")
+    href, name = page.get_attribute("#viewer-download", "href"), page.get_attribute("#viewer-download", "download")
+    c.check(href.endswith("2026/11/30/11_41_52.3D.HSBS.png") and name == "2026-11-30_11_41_52.3D.HSBS.png", f"téléchargement : lien vers l'original, nom daté ({name})")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_function("() => document.querySelector('#viewer-download').getAttribute('download') !== '2026-11-30_11_41_52.3D.HSBS.png'")
+    c.check(page.get_attribute("#viewer-download", "href") != href, "le lien de téléchargement suit la photo affichée")
+    page.keyboard.press("Escape")
+    page.locator(".pick input").nth(0).uncheck()
+    page.click("#ss-update")
+    page.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('mis à jour')")
+    updated = read_json(gallery / "mon-test.s3d.json")
+    c.check(len(updated["photos"]) == 3 and updated["created"] == saved["created"] and updated["title"] == "Mon test", "mise à jour : 3 photos, création conservée")
+    page.fill("#ss-title", "Autre titre")
+    page.click("#ss-save")
+    page.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('enregistré')")
+    c.check((gallery / "autre-titre.s3d.json").is_file() and (gallery / "mon-test.s3d.json").is_file(), "nouveau titre : nouveau fichier")
+    axe("page diaporama, éditeur")
+    # un chemin de période avec dates exclues
+    page.goto(f"{base}?from=2026-11-29&to=2026-12-01&sel=1&days%5B%5D=2026-11-29&days%5B%5D=2026-12-01")
+    page.click("#sel-all")
+    page.fill("#ss-title", "Sans le 30")
+    page.click("#ss-save")
+    page.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('enregistré')")
+    c.check(read_json(gallery / "sans-le-30.s3d.json")["excluded"] == ["2026-11-30"], "dates décochées enregistrées")
+    page.goto(f"{base}?show=sans-le-30")
+    href = page.get_attribute("a:has-text('Rouvrir la période')", "href")
+    c.check("sel=1" in href and "2026-11-30" not in href, "rouvrir la période garde les dates décochées")
+    for slug in ("autre-titre", "mon-test", "sans-le-30"):
+        label = {"autre-titre": "Autre titre", "mon-test": "Mon test", "sans-le-30": "Sans le 30"}[slug]
+        row = page.locator("#ss-list li", has_text=label)
+        row.get_by_role("button", name="Supprimer").click()
+        row.get_by_role("button", name="Confirmer la suppression").click()
+        page.wait_for_function(f"() => !document.querySelector('#ss-list').textContent.includes('{label}') || location.search === ''")
+        if "show=" in page.url:
+            page.goto(base)
+    c.check(not list(gallery.glob("*.s3d.json")), "suppression en deux temps : fichiers supprimés")
+    r = page.request.post(f"{base}?api=save", data="{}", headers={"Content-Type": "text/plain"})
+    c.check(r.status == 400, "requête d'écriture sans en-têtes attendus refusée")
+    ctx.close()
+
+    print("En ligne (index.php) : visiteur, connexion, partage")
+    web = tmp / "web"
+    shutil.copytree(gallery, web, ignore=shutil.ignore_patterns("*.s3d.json"))
+    shutil.copy(ROOT / "dist/index.php", web / "index.php")
+    (web / "demo.s3d.json").write_text(json.dumps({
+        "format": "stereo3d-gallery-slideshow", "version": 1, "title": "Démo", "created": "2026-12-01T10:00:00+01:00",
+        "from": None, "to": None, "excluded": [], "interval": 3,
+        "photos": ["2026/11/30/11_41_52.3D.HSBS.png", "2026/11/30/11_42_00.jpg"],
+    }), encoding="utf-8")
+    port = free_port()
+    web_env = dict(env, STEREO3D_GALLERY_LIB=str(ROOT), STEREO3D_EDITOR_HASH=subprocess.check_output(
+        ["php", "-r", "echo password_hash('motdepasse', PASSWORD_DEFAULT);"], text=True))
+    server = subprocess.Popen(["php", "-S", f"127.0.0.1:{port}", "-t", str(web), str(web / "index.php")],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=web_env)
+    wbase = f"http://127.0.0.1:{port}/"
+    for _ in range(50):
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    try:
+        visitor = browser.new_context(viewport=VIEW)
+        v = visitor.new_page()
+        v.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        v.on("pageerror", lambda e: errors.append(str(e)))
+        v.goto(wbase)
+        c.check(v.locator(".pick").count() == 0 and v.locator("#ss-save").count() == 0 and v.locator(".badge-editor").count() == 0, "visiteur : ni cases, ni enregistrement, pas de mode éditeur")
+        c.check(v.locator("#ss-list").count() == 0, "visiteur : la liste des diaporamas n'est pas publique")
+        c.check(v.get_attribute("a[href='?login']", "href") == "?login", "visiteur : lien de connexion")
+        c.check(v.locator("input[name=from]").count() == 1, "visiteur : la période reste consultable")
+        v.goto(f"{wbase}?show=demo")
+        c.check(v.locator("a.thumb").count() == 2, "visiteur : le diaporama partagé s'ouvre par son lien")
+        v.click("#slideshow-play")
+        v.wait_for_function("() => !document.querySelector('#viewer').hidden")
+        c.check(v.locator("#viewer-share").count() == 1 and v.locator("#viewer-download").count() == 1, "visionneuse : télécharger et partager")
+        c.check("3 s" in v.inner_text("#viewer-interval"), "visiteur : vitesse du diaporama")
+        r = v.request.post(f"{wbase}?api=save", data=json.dumps({"title": "x", "photos": ["2026/11/30/11_42_00.jpg"]}),
+                           headers={"Content-Type": "application/json", "X-Stereo3D": "1"})
+        c.check(r.status == 403 and not (web / "x.s3d.json").exists(), "visiteur : écriture refusée (403)")
+        r = v.request.post(f"{wbase}?api=delete", data=json.dumps({"id": "demo"}), headers={"Content-Type": "application/json", "X-Stereo3D": "1"})
+        c.check(r.status == 403 and (web / "demo.s3d.json").is_file(), "visiteur : suppression refusée (403)")
+        visitor.close()
+
+        admin = browser.new_context(viewport=VIEW, permissions=["clipboard-read", "clipboard-write"])
+        a = admin.new_page()
+        a.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        a.on("pageerror", lambda e: errors.append(str(e)))
+        a.goto(f"{wbase}?login")
+        page = a
+        axe("page de connexion")
+        a.fill("#login-password", "mauvais")
+        a.click("button[type=submit]")
+        c.check(a.locator("[role=alert]").count() == 1 and "incorrect" in a.inner_text("[role=alert]"), "mauvais mot de passe : message")
+        a.fill("#login-password", "motdepasse")
+        a.click("button[type=submit]")
+        a.wait_for_selector(".badge-editor")
+        c.check(a.locator("form[action='?logout'] button").count() == 1, "connecté : bouton de déconnexion")
+        cookies = {k["name"]: k for k in admin.cookies()}
+        c.check(cookies.get("s3d_editor", {}).get("httpOnly") is True and cookies["s3d_editor"]["sameSite"] == "Lax", "cookie de session : HttpOnly, SameSite=Lax")
+        a.goto(f"{wbase}?from=2026-11-30&to=2026-11-30")
+        a.click("#sel-all")
+        a.fill("#ss-title", "En ligne")
+        a.click("#ss-save")
+        a.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('enregistré')")
+        c.check((web / "en-ligne.s3d.json").is_file(), "éditeur connecté : diaporama écrit à côté de index.php")
+        a.goto(f"{wbase}?show=en-ligne")
+        c.check(a.locator("#ss-list button:has-text('Copier le lien')").count() == 2, "éditeur en ligne : copier le lien proposé")
+        a.locator("#ss-list li", has_text="En ligne").get_by_role("button", name="Copier le lien").click()
+        a.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('Lien copié')")
+        c.check(a.evaluate("navigator.clipboard.readText()") == f"{wbase}?show=en-ligne", "le lien copié est celui du diaporama")
+        a.click("#slideshow-play")
+        a.wait_for_function("() => !document.querySelector('#viewer').hidden")
+        a.click("#viewer-share")
+        a.wait_for_function("() => document.querySelector('#viewer-status').textContent.includes('Lien copié')")
+        c.check(a.evaluate("navigator.clipboard.readText()") == f"{wbase}?show=en-ligne", "bouton partager de la visionneuse : lien copié")
+        axe("visionneuse, éditeur en ligne")
+        a.keyboard.press("Escape")
+        a.click("form[action='?logout'] button")
+        a.wait_for_selector("a[href='?login']")
+        c.check(a.locator(".badge-editor").count() == 0, "déconnexion : retour en visiteur")
+        r = a.request.post(f"{wbase}?api=delete", data=json.dumps({"id": "en-ligne"}), headers={"Content-Type": "application/json", "X-Stereo3D": "1"})
+        c.check(r.status == 403 and (web / "en-ligne.s3d.json").is_file(), "après déconnexion : suppression refusée")
+        admin.close()
+    finally:
+        server.terminate()
+    errors = [e for e in errors if "401" not in e]  # le mauvais mot de passe est volontaire
+    c.check(not errors, f"aucune erreur console/JS (sélection) {errors[:3] if errors else ''}")
 
 
 if __name__ == "__main__":

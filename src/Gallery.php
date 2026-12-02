@@ -110,21 +110,97 @@ final class Gallery
             if (!self::isImageName($name) || !is_file($full)) {
                 continue;
             }
-            $real = realpath($full);
-            $size = $real !== false && $this->inside($real) ? @getimagesize($real) : false;
-            if ($size === false) {
-                continue;
+            $photo = $this->makePhoto($full, $path);
+            if ($photo !== null) {
+                $photos[] = $photo;
             }
-            [$w, $h] = [(int) $size[0], (int) $size[1]];
-            if ($size[2] === IMAGETYPE_JPEG) { // dimensions affichées : orientation EXIF appliquée
-                [$w, $h] = Exif::orientedSize($w, $h, Exif::orientation($real));
-            }
-            $photos[] = new Photo(
-                $name, $path, $real, StereoLayout::fromFilename($name),
-                (int) filemtime($real), $w, $h
-            );
         }
         return ['folders' => $folders, 'photos' => $photos];
+    }
+
+    /** Une photo à partir de son chemin relatif (déjà nettoyé), ou null si elle n'existe pas. */
+    public function photo(string $relative): ?Photo
+    {
+        $rel = self::cleanRelative($relative);
+        if ($rel === null || $rel === '' || !self::isImageName(basename($rel))) {
+            return null;
+        }
+        return $this->makePhoto($this->root . DIRECTORY_SEPARATOR . $rel, $rel);
+    }
+
+    private function makePhoto(string $full, string $path): ?Photo
+    {
+        $real = realpath($full);
+        $size = $real !== false && is_file($real) && $this->inside($real) ? @getimagesize($real) : false;
+        if ($size === false) {
+            return null;
+        }
+        [$w, $h] = [(int) $size[0], (int) $size[1]];
+        if ($size[2] === IMAGETYPE_JPEG) { // dimensions affichées : orientation EXIF appliquée
+            [$w, $h] = Exif::orientedSize($w, $h, Exif::orientation($real));
+        }
+        return new Photo(basename($path), $path, $real, StereoLayout::fromFilename(basename($path)), (int) filemtime($real), $w, $h);
+    }
+
+    /**
+     * Jours (arborescence AAAA/MM/JJ) entre deux dates incluses, avec le nombre d'images de chacun.
+     *
+     * @param list<string> $skipDirs
+     * @return list<array{date: string, count: int}>
+     */
+    public function days(string $from, string $to, array $skipDirs = []): array
+    {
+        $days = [];
+        foreach ($this->numericDirs('', 4) as $year) {
+            if ($year < substr($from, 0, 4) || $year > substr($to, 0, 4)) {
+                continue;
+            }
+            foreach ($this->numericDirs($year, 2) as $month) {
+                foreach ($this->numericDirs("$year/$month", 2) as $day) {
+                    $date = "$year-$month-$day";
+                    if (!checkdate((int) $month, (int) $day, (int) $year) || $date < $from || $date > $to) {
+                        continue;
+                    }
+                    $abs = $this->dir("$year/$month/$day");
+                    if ($abs === null || in_array($abs, $skipDirs, true)) {
+                        continue;
+                    }
+                    $count = 0;
+                    foreach (@scandir($abs) ?: [] as $name) {
+                        if ($name !== '' && $name[0] !== '.' && self::isImageName($name) && is_file($abs . DIRECTORY_SEPARATOR . $name)) {
+                            $count++;
+                        }
+                    }
+                    if ($count > 0) {
+                        $days[] = ['date' => $date, 'count' => $count];
+                    }
+                }
+            }
+        }
+        return $days;
+    }
+
+    /** @return list<Photo> les photos d'un jour (« AAAA-MM-JJ »), triées par nom */
+    public function dayPhotos(string $date, array $skipDirs = []): array
+    {
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m)) {
+            return [];
+        }
+        return $this->listing("$m[1]/$m[2]/$m[3]", $skipDirs)['photos'] ?? [];
+    }
+
+    /** @return list<string> noms de sous-dossiers composés de $digits chiffres, en ordre croissant */
+    private function numericDirs(string $relative, int $digits): array
+    {
+        $abs = $this->dir($relative);
+        $names = [];
+        foreach ($abs === null ? [] : (@scandir($abs) ?: []) as $name) {
+            if (preg_match('/^\d{' . $digits . '}$/', $name) && is_dir($abs . DIRECTORY_SEPARATOR . $name)) {
+                $names[] = $name;
+            }
+        }
+        sort($names, SORT_STRING);
+        return $names;
     }
 
     private function inside(string $real): bool

@@ -12,7 +12,12 @@ use Throwable;
  *   exit(App::run(__DIR__) === false ? 0 : 0);   // voir dist/index.php
  *
  * Options : title, cacheDir, thumbWidth, thumbHeight, passthrough (laisser le serveur interne de PHP
- * servir lui-même les images d'origine ; vrai par défaut avec « php -S »).
+ * servir lui-même les images d'origine ; vrai par défaut avec « php -S »), et pour les diaporamas :
+ *   - editor : true, false, une fonction (« l'utilisateur est-il éditeur ? ») ou un objet Editor
+ *     (connexion par mot de passe). Seul l'éditeur crée, modifie ou supprime des diaporamas ;
+ *   - slideshowDir : dossier des fichiers « *.s3d.json » (par défaut la racine de la galerie) ;
+ *   - share : proposer le partage d'un diaporama par son lien (vrai par défaut ; faux en local) ;
+ *   - maxRangePhotos : plafond du nombre de photos d'une période (5000 par défaut).
  */
 final class App
 {
@@ -20,13 +25,18 @@ final class App
         'viewer.js' => 'application/javascript; charset=utf-8',
         'stereo-layout.js' => 'application/javascript; charset=utf-8',
         'viewer.css' => 'text/css; charset=utf-8',
+        'selection.js' => 'application/javascript; charset=utf-8',
         'favicon.svg' => 'image/svg+xml',
     ];
 
     /** Envoie la réponse. Retourne false si le serveur interne doit servir le fichier demandé (routeur). */
     public static function run(string $root, array $options = []): bool
     {
-        $response = self::respond($_GET, $_SERVER, $root, $options);
+        $body = null;
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            $body = (string) file_get_contents('php://input', false, null, 0, Slideshows::MAX_BYTES + 1);
+        }
+        $response = self::respond($_GET, $_SERVER, $root, $options, $body);
         if ($response === null) {
             return false;
         }
@@ -38,12 +48,13 @@ final class App
      * @param array<string, mixed> $get
      * @param array<string, mixed> $server
      * @param array<string, mixed> $options
+     * @param ?string $body corps de la requête (POST)
      */
-    public static function respond(array $get, array $server, string $root, array $options = []): ?Response
+    public static function respond(array $get, array $server, string $root, array $options = [], ?string $body = null): ?Response
     {
         $method = (string) ($server['REQUEST_METHOD'] ?? 'GET');
-        if (!in_array($method, ['GET', 'HEAD'], true)) {
-            return self::text(405, 'Méthode non autorisée.', ['Allow' => 'GET, HEAD']);
+        if (!in_array($method, ['GET', 'HEAD', 'POST'], true)) {
+            return self::text(405, 'Méthode non autorisée.', ['Allow' => 'GET, HEAD, POST']);
         }
         try {
             $gallery = new Gallery($root);
@@ -61,13 +72,19 @@ final class App
                 return self::text(404, 'Page introuvable.');
             }
         }
+        if ($method === 'POST') {
+            return self::post($gallery, $get, $server, $options, (string) $body);
+        }
         if (isset($get['asset'])) {
             return self::asset((string) $get['asset'], $server);
         }
         if (isset($get['thumb'])) {
             return self::thumbnail($gallery, (string) $get['thumb'], $get, $server, $options);
         }
-        return self::page($gallery, (string) ($get['dir'] ?? ''), $server, $options);
+        if (isset($get['login'])) {
+            return self::loginPage($options, $server);
+        }
+        return self::page($gallery, $get, $server, $options);
     }
 
     // ------------------------------------------------------------------ routes
@@ -118,26 +135,123 @@ final class App
         );
     }
 
-    private static function page(Gallery $gallery, string $dir, array $server, array $options): Response
+    /**
+     * Page de galerie : un dossier (?dir=), une période (?from=&to=) ou un diaporama enregistré (?show=).
+     *
+     * @param array<string, mixed> $get
+     */
+    private static function page(Gallery $gallery, array $get, array $server, array $options): Response
     {
         $skip = [];
         $cacheReal = realpath(self::cacheDir($gallery->root(), $options));
         if ($cacheReal !== false) {
             $skip[] = $cacheReal;
         }
-        $listing = $gallery->listing($dir, $skip);
         $t = Messages::fr();
-        if ($listing === null) {
-            return self::text(404, $t['not_found']);
+        $isEditor = self::isEditor($options);
+        $share = (bool) ($options['share'] ?? true);
+        $store = self::store($gallery, $options);
+        $strings = static fn (string $k): string => is_string($get[$k] ?? null) ? trim((string) $get[$k]) : '';
+
+        $rel = '';
+        $folders = [];
+        $list = [];          // list<Photo>
+        $sections = [];      // list<array{heading: ?string, date: ?string, photos: list<Photo>}>
+        $days = [];
+        $notice = null;
+        $slideshow = null;
+        $mode = 'dir';
+        $crumbLabel = null;
+        $reopen = null;
+        $from = $strings('from');
+        $to = $strings('to');
+
+        if (isset($get['show'])) {
+            $mode = 'show';
+            $id = $strings('show');
+            $saved = $store->load($id);
+            if ($saved === null) {
+                return self::text(404, $t['slideshow_not_found']);
+            }
+            foreach ($saved['photos'] as $path) {
+                $photo = $gallery->photo($path);
+                if ($photo !== null) {
+                    $list[] = $photo;
+                }
+            }
+            $missing = count($saved['photos']) - count($list);
+            $notice = $missing > 0 ? strtr($t['slideshow_missing'], ['{n}' => (string) $missing]) : null;
+            $sections[] = ['heading' => null, 'date' => null, 'photos' => $list];
+            $slideshow = [
+                'id' => $id, 'title' => $saved['title'], 'interval' => $saved['interval'],
+                'from' => $saved['from'], 'to' => $saved['to'], 'excluded' => $saved['excluded'], 'count' => count($list),
+            ];
+            $crumbLabel = $saved['title'];
+            if ($saved['from'] !== null || $saved['to'] !== null) {
+                $reopen = '?' . self::rangeQuery($saved['from'] ?? '', $saved['to'] ?? '', $gallery, $saved['excluded'], $skip);
+            }
+        } elseif ($from !== '' || $to !== '') {
+            $mode = 'range';
+            $okFrom = $from === '' || Slideshows::validDate($from);
+            $okTo = $to === '' || Slideshows::validDate($to);
+            if (!$okFrom || !$okTo || ($from !== '' && $to !== '' && $from > $to)) {
+                $notice = $t['range_invalid'];
+            } else {
+                $lo = $from === '' ? '0000-01-01' : $from;
+                $hi = $to === '' ? '9999-12-31' : $to;
+                $explicit = isset($get['sel']);
+                $chosen = [];
+                foreach (is_array($get['days'] ?? null) ? $get['days'] : [] as $d) {
+                    if (is_string($d)) {
+                        $chosen[$d] = true;
+                    }
+                }
+                $cap = max(1, (int) ($options['maxRangePhotos'] ?? 5000));
+                $total = 0;
+                foreach ($gallery->days($lo, $hi, $skip) as $day) {
+                    $included = !$explicit || isset($chosen[$day['date']]);
+                    $days[] = [
+                        'date' => $day['date'], 'label' => (string) Messages::longDate($day['date']),
+                        'count' => $day['count'], 'included' => $included,
+                    ];
+                    if (!$included) {
+                        continue;
+                    }
+                    if ($total + $day['count'] > $cap) {
+                        $notice = $t['range_truncated'];
+                        break;
+                    }
+                    $dayPhotos = $gallery->dayPhotos($day['date'], $skip);
+                    $total += count($dayPhotos);
+                    $list = array_merge($list, $dayPhotos);
+                    $sections[] = ['heading' => (string) Messages::longDate($day['date']), 'date' => $day['date'], 'photos' => $dayPhotos];
+                }
+                if ($days === []) {
+                    $notice = $t['range_none'];
+                }
+            }
+            $crumbLabel = $from !== '' && $to !== ''
+                ? strtr($t['range_label'], ['{from}' => $from, '{to}' => $to])
+                : ($from !== '' ? strtr($t['range_open_from'], ['{from}' => $from]) : strtr($t['range_open_to'], ['{to}' => $to]));
+        } else {
+            $listing = $gallery->listing($strings('dir'), $skip);
+            if ($listing === null) {
+                return self::text(404, $t['not_found']);
+            }
+            $rel = (string) Gallery::cleanRelative($strings('dir'));
+            $folders = $listing['folders'];
+            $list = $listing['photos'];
+            $sections[] = ['heading' => null, 'date' => null, 'photos' => $list];
         }
-        $rel = (string) Gallery::cleanRelative($dir);
+
         $base = self::basePath($server);
         $maxW = (int) ($options['thumbWidth'] ?? 480);
         $maxH = (int) ($options['thumbHeight'] ?? 360);
-
         $photos = [];
-        foreach ($listing['photos'] as $photo) {
+        $indexOf = [];
+        foreach ($list as $i => $photo) {
             [$tw, $th] = Thumbnailer::targetSize($photo->layout, $photo->width, $photo->height, $maxW, $maxH);
+            $indexOf[spl_object_id($photo)] = $i;
             $photos[] = [
                 'name' => $photo->name,
                 'path' => $photo->path,
@@ -151,11 +265,23 @@ final class App
                 'alt' => $photo->alt(),
             ];
         }
+        $sectionsView = [];
+        foreach ($sections as $section) {
+            $sectionsView[] = [
+                'heading' => $section['heading'],
+                'date' => $section['date'],
+                'indices' => array_map(static fn (Photo $p): int => $indexOf[spl_object_id($p)], $section['photos']),
+            ];
+        }
         $crumbs = [];
-        $acc = '';
-        foreach ($rel === '' ? [] : explode('/', $rel) as $segment) {
-            $acc = $acc === '' ? $segment : "$acc/$segment";
-            $crumbs[] = ['name' => $segment, 'path' => $acc];
+        if ($crumbLabel !== null) {
+            $crumbs[] = ['name' => $crumbLabel, 'path' => ''];
+        } else {
+            $acc = '';
+            foreach ($rel === '' ? [] : explode('/', $rel) as $segment) {
+                $acc = $acc === '' ? $segment : "$acc/$segment";
+                $crumbs[] = ['name' => $segment, 'path' => $acc];
+            }
         }
         $title = (string) ($options['title'] ?? 'Galerie stéréo 3D');
         $js = [];
@@ -165,39 +291,212 @@ final class App
             }
         }
         $modeLabels = [];
-        foreach (Messages::modes() as $mode) {
-            $modeLabels[$mode['id']] = $t['mode_' . $mode['id']];
+        foreach (Messages::modes() as $mode2) {
+            $modeLabels[$mode2['id']] = $t['mode_' . $mode2['id']];
         }
+        $editorAuth = ($options['editor'] ?? null) instanceof Editor ? ($isEditor ? 'logout' : 'login') : null;
+        $slideshows = $isEditor ? $store->all() : []; // les diaporamas ne sont pas listés aux visiteurs : on les ouvre par leur lien
+        $label = $crumbLabel ?? ($rel === '' ? '' : basename($rel));
+        $pageTitle = $label === '' ? $title : "$label – $title";
         $view = [
             't' => $t,
             'title' => $title,
-            'pageTitle' => ($rel === '' ? '' : basename($rel) . ' – ') . $title,
+            'pageTitle' => $pageTitle,
             'rel' => $rel,
+            'mode' => $mode,
             'crumbs' => $crumbs,
-            'folders' => $listing['folders'],
+            'folders' => $folders,
             'photos' => $photos,
+            'sections' => $sectionsView,
+            'notice' => $notice,
+            'from' => $from,
+            'to' => $to,
+            'days' => $days,
+            'slideshow' => $slideshow,
+            'reopen' => $reopen,
+            'slideshows' => $slideshows,
+            'isEditor' => $isEditor,
+            'share' => $share,
+            'editorAuth' => $editorAuth,
+            'canWrite' => $isEditor && $store->writable(),
             'modes' => Messages::modes(),
-            'data' => ['photos' => $photos, 'i18n' => $js, 'modeLabels' => $modeLabels],
+            'data' => [
+                'photos' => $photos, 'i18n' => $js, 'modeLabels' => $modeLabels,
+                'editor' => $isEditor, 'share' => $share, 'canWrite' => $isEditor && $store->writable(),
+                'slideshow' => $slideshow, 'slideshows' => $slideshows, 'mode' => $mode,
+                'range' => $mode === 'range' ? ['from' => $from, 'to' => $to, 'excluded' => array_values(array_map(
+                    static fn (array $d): string => $d['date'],
+                    array_filter($days, static fn (array $d): bool => !$d['included'])
+                ))] : null,
+            ],
             'assetVersion' => static fn (string $name): int => (int) @filemtime(dirname(__DIR__) . '/assets/' . $name),
         ];
         return new Response(
             200,
-            ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-cache'] + self::securityHeaders(),
-            self::render($view)
+            ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-cache'] + self::securityHeaders(true),
+            self::render('page', $view)
+        );
+    }
+
+    /**
+     * Requête « from=…&to=…&sel=1&days[]=… » qui rouvre une période en omettant les dates exclues.
+     *
+     * @param list<string> $excluded
+     * @param list<string> $skip
+     */
+    private static function rangeQuery(string $from, string $to, Gallery $gallery, array $excluded, array $skip): string
+    {
+        $query = [];
+        if ($from !== '') {
+            $query[] = 'from=' . $from;
+        }
+        if ($to !== '') {
+            $query[] = 'to=' . $to;
+        }
+        if ($excluded !== []) {
+            $query[] = 'sel=1';
+            foreach ($gallery->days($from === '' ? '0000-01-01' : $from, $to === '' ? '9999-12-31' : $to, $skip) as $day) {
+                if (!in_array($day['date'], $excluded, true)) {
+                    $query[] = 'days%5B%5D=' . $day['date'];
+                }
+            }
+        }
+        return implode('&', $query);
+    }
+
+    // ------------------------------------------------------------------ édition (POST)
+
+    private static function isEditor(array $options): bool
+    {
+        $editor = $options['editor'] ?? false;
+        if ($editor instanceof Editor) {
+            return $editor->isEditor();
+        }
+        if ($editor instanceof \Closure || (is_array($editor) && is_callable($editor))) {
+            return (bool) $editor();
+        }
+        return $editor === true;
+    }
+
+    private static function store(Gallery $gallery, array $options): Slideshows
+    {
+        return new Slideshows((string) ($options['slideshowDir'] ?? $gallery->root()));
+    }
+
+    /** Une requête qui modifie quelque chose doit venir de notre propre page. */
+    private static function sameOrigin(array $server): bool
+    {
+        $origin = (string) ($server['HTTP_ORIGIN'] ?? '');
+        if ($origin === '') {
+            return true; // client sans en-tête Origin (outil en ligne de commande) : la requête reste soumise aux autres contrôles
+        }
+        $host = parse_url($origin, PHP_URL_HOST);
+        $port = parse_url($origin, PHP_URL_PORT);
+        $given = is_string($host) ? $host . ($port !== null && $port !== false ? ':' . $port : '') : '';
+        return $given !== '' && strcasecmp($given, (string) ($server['HTTP_HOST'] ?? '')) === 0;
+    }
+
+    private static function post(Gallery $gallery, array $get, array $server, array $options, string $body): Response
+    {
+        if (isset($get['login']) || isset($get['logout'])) {
+            return self::authentication($get, $server, $options, $body);
+        }
+        $api = (string) ($get['api'] ?? '');
+        if (!in_array($api, ['save', 'delete'], true)) {
+            return self::text(404, 'Page introuvable.');
+        }
+        if (!self::isEditor($options)) {
+            return self::json(403, ['error' => 'forbidden']);
+        }
+        $type = strtolower((string) ($server['CONTENT_TYPE'] ?? $server['HTTP_CONTENT_TYPE'] ?? ''));
+        if (!str_starts_with($type, 'application/json') || ($server['HTTP_X_STEREO3D'] ?? '') !== '1' || !self::sameOrigin($server)) {
+            return self::json(400, ['error' => 'invalid']);
+        }
+        $data = strlen($body) <= Slideshows::MAX_BYTES ? json_decode($body, true, 8) : null;
+        if (!is_array($data)) {
+            return self::json(400, ['error' => 'invalid']);
+        }
+        $store = self::store($gallery, $options);
+        $id = null;
+        if (isset($data['id'])) {
+            if (!is_string($data['id']) || !Slideshows::validId($data['id'])) {
+                return self::json(400, ['error' => 'invalid']);
+            }
+            $id = $data['id'];
+        }
+        if ($api === 'delete') {
+            if ($id === null || !$store->delete($id)) {
+                return self::json(404, ['error' => 'not_found']);
+            }
+            return self::json(200, ['ok' => true, 'slideshows' => $store->all()]);
+        }
+        $result = $store->save($data, $gallery, $id);
+        if (isset($result['error'])) {
+            $status = ['invalid' => 400, 'empty' => 422, 'not_found' => 404, 'not_writable' => 500][$result['error']] ?? 400;
+            return self::json($status, ['error' => $result['error']]);
+        }
+        return self::json(200, ['ok' => true, 'id' => $result['id'], 'slideshows' => $store->all()]);
+    }
+
+    private static function authentication(array $get, array $server, array $options, string $body): Response
+    {
+        $editor = $options['editor'] ?? null;
+        if (!$editor instanceof Editor || !self::sameOrigin($server)) {
+            return self::text(404, 'Page introuvable.');
+        }
+        if (isset($get['logout'])) {
+            $editor->logout();
+            return new Response(303, ['Location' => '?', 'Cache-Control' => 'no-store'] + self::securityHeaders());
+        }
+        parse_str($body, $form);
+        $password = is_string($form['password'] ?? null) ? $form['password'] : '';
+        if ($editor->login($password)) {
+            return new Response(303, ['Location' => '?', 'Cache-Control' => 'no-store'] + self::securityHeaders());
+        }
+        return self::loginPage($options, $server, true);
+    }
+
+    private static function loginPage(array $options, array $server, bool $failed = false): Response
+    {
+        $editor = $options['editor'] ?? null;
+        if (!$editor instanceof Editor) {
+            return self::text(404, 'Page introuvable.');
+        }
+        if (!$failed && $editor->isEditor()) {
+            return new Response(303, ['Location' => '?', 'Cache-Control' => 'no-store'] + self::securityHeaders());
+        }
+        $t = Messages::fr();
+        return new Response(
+            $failed ? 401 : 200,
+            ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store'] + self::securityHeaders(true),
+            self::render('login', [
+                't' => $t, 'title' => (string) ($options['title'] ?? 'Galerie stéréo 3D'), 'failed' => $failed,
+                'assetVersion' => static fn (string $name): int => (int) @filemtime(dirname(__DIR__) . '/assets/' . $name),
+            ])
+        );
+    }
+
+    /** @param array<string, mixed> $data */
+    private static function json(int $status, array $data): Response
+    {
+        return new Response(
+            $status,
+            ['Content-Type' => 'application/json; charset=utf-8', 'Cache-Control' => 'no-store'] + self::securityHeaders(),
+            json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n"
         );
     }
 
     // ------------------------------------------------------------------ helpers
 
     /** @param array<string, mixed> $view */
-    private static function render(array $view): string
+    private static function render(string $template, array $view): string
     {
         extract($view, EXTR_SKIP);
         $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $q = static fn (string $path): string => self::q($path);
         $fmt = static fn (string $s, array $vars): string => strtr($s, $vars);
         ob_start();
-        require dirname(__DIR__) . '/templates/page.php';
+        require dirname(__DIR__) . '/templates/' . $template . '.php';
         return (string) ob_get_clean();
     }
 
@@ -271,13 +570,15 @@ final class App
     }
 
     /** @return array<string, string> */
-    private static function securityHeaders(): array
+    private static function securityHeaders(bool $html = false): array
     {
+        // Pages HTML : formulaires (période, connexion) et requêtes d'enregistrement vers le même site seulement.
         return [
             'X-Content-Type-Options' => 'nosniff',
             'Referrer-Policy' => 'same-origin',
             'Content-Security-Policy' => "default-src 'none'; img-src 'self'; script-src 'self'; "
-                . "style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                . "style-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
+                . ($html ? "form-action 'self'; connect-src 'self'" : "form-action 'none'"),
         ];
     }
 

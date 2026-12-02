@@ -35,7 +35,7 @@
     var el = {
         stage: $('viewer-stage'), svg: $('viewer-svg'), alt: $('viewer-alt'), error: $('viewer-error'),
         title: $('viewer-title'), top: $('viewer-top'), bottom: $('viewer-bottom'),
-        close: $('viewer-close'), settingsBtn: $('viewer-settings'),
+        close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'),
         fullscreen: $('viewer-fullscreen'), prev: $('viewer-prev'), next: $('viewer-next'),
         play: $('viewer-play'), playIcon: $('viewer-play-icon'), slower: $('viewer-slower'),
         faster: $('viewer-faster'), interval: $('viewer-interval'),
@@ -327,6 +327,12 @@
         });
     }
 
+    // Nom proposé au téléchargement : « 2026-11-30_10_00_00.3D.HSBS.jpg » plutôt que « 10_00_00.3D.HSBS.jpg ».
+    function downloadName(photo) {
+        var m = /^(\d{4})\/(\d{2})\/(\d{2})\/([^/]+)$/.exec(photo.path);
+        return m ? m[1] + '-' + m[2] + '-' + m[3] + '_' + m[4] : photo.name;
+    }
+
     function show(index, announce) {
         state.index = index;
         var token = ++state.token;
@@ -338,6 +344,8 @@
         el.stage.setAttribute('aria-busy', 'true');
         el.error.hidden = true;
         updateHash(photo);
+        el.download.href = photo.url;
+        el.download.setAttribute('download', downloadName(photo));
         load(index).then(function (entry) {
             if (token !== state.token) { return; }
             state.current = entry;
@@ -593,7 +601,7 @@
 
     // Éléments atteignables au clavier dans la visionneuse (hors boîtes de réglages).
     function focusables() {
-        var list = viewer.querySelectorAll('button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex="0"]');
+        var list = viewer.querySelectorAll('a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex="0"]');
         return Array.prototype.filter.call(list, function (n) {
             return !n.closest('dialog') && n.getClientRects().length > 0;
         });
@@ -851,6 +859,10 @@
         if (started) { return; }
         started = true;
         loadPrefs();
+        if (data.slideshow && data.slideshow.interval) { // la vitesse enregistrée avec le diaporama, sans toucher aux préférences
+            var wanted = L.INTERVALS.indexOf(data.slideshow.interval);
+            if (wanted >= 0) { state.intervalIndex = wanted; }
+        }
         pauseLabel = el.play.getAttribute('data-pause');
         buildScene();
         updateInterval();
@@ -934,6 +946,14 @@
         } else {
             window.addEventListener('resize', render);
         }
+
+        // Pour selection.js : lancer le diaporama depuis son premier cliché.
+        window.Stereo3DViewer = {
+            open: function (index, play) {
+                openAt(index, true, 'keyboard');
+                if (play) { setPlaying(true, true); }
+            }
+        };
 
         var initial = indexFromHash();
         if (initial >= 0) { openAt(initial, false); }

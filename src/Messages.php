@@ -23,6 +23,65 @@ final class Messages
             'not_found' => 'Dossier introuvable.',
             'badge_3d' => '3D',
 
+            'js.download' => 'Télécharger',
+            'js.share' => 'Partager',
+            'download' => 'Télécharger',
+            'share' => 'Partager',
+            'js.share_copied' => 'Lien copié : {url}',
+            'js.share_failed' => 'Copie impossible. Lien : {url}',
+            'js.share_none' => 'Enregistrez d’abord ce diaporama pour pouvoir le partager.',
+            'js.saved' => 'Diaporama « {title} » enregistré.',
+            'js.updated' => 'Diaporama « {title} » mis à jour.',
+            'js.deleted' => 'Diaporama supprimé.',
+            'js.confirm_delete' => 'Confirmer la suppression',
+            'js.delete' => 'Supprimer',
+            'js.copy_link' => 'Copier le lien',
+            'js.error_invalid' => 'Enregistrement refusé : données invalides.',
+            'js.error_empty' => 'Aucune photo sélectionnée n’existe encore.',
+            'js.error_not_writable' => 'Le dossier des diaporamas n’est pas accessible en écriture.',
+            'js.error_forbidden' => 'Réservé à l’éditeur.',
+            'js.error_not_found' => 'Diaporama introuvable.',
+            'js.error_network' => 'Échec de la requête. Réessayez.',
+            'js.selected' => '{n} photo(s) sélectionnée(s)',
+            'js.pick' => 'Sélectionner',
+            'js.slideshow_none' => 'Aucun diaporama enregistré.',
+            'js.open_slideshow' => '{title} ({n})',
+
+            'panel_title' => 'Sélection et diaporamas',
+            'period' => 'Période',
+            'from' => 'Du',
+            'to' => 'Au',
+            'show_period' => 'Afficher',
+            'days_title' => 'Dates affichées',
+            'days_apply' => 'Appliquer',
+            'range_label' => 'Du {from} au {to}',
+            'range_open_from' => 'Depuis le {from}',
+            'range_open_to' => 'Jusqu’au {to}',
+            'range_invalid' => 'Période invalide : la date de début doit précéder la date de fin.',
+            'range_truncated' => 'Trop de photos : l’affichage s’arrête avant les dernières dates. Réduisez la période.',
+            'range_none' => 'Aucune photo sur cette période.',
+            'select_all' => 'Tout sélectionner',
+            'select_none' => 'Tout désélectionner',
+            'save_title' => 'Enregistrer la sélection',
+            'slideshow_title' => 'Titre du diaporama',
+            'speed' => 'Vitesse',
+            'speed_option' => '{n} s par photo',
+            'save_new' => 'Enregistrer',
+            'save_update' => 'Mettre à jour « {title} »',
+            'slideshows' => 'Diaporamas enregistrés',
+            'slideshow_play' => 'Lancer le diaporama',
+            'slideshow_missing' => '{n} photo(s) de ce diaporama n’existent plus.',
+            'slideshow_not_found' => 'Diaporama introuvable.',
+            'slideshow_reopen' => 'Rouvrir la période',
+            'editor_mode' => 'Mode éditeur',
+            'login' => 'Connexion éditeur',
+            'login_title' => 'Connexion éditeur',
+            'login_password' => 'Mot de passe',
+            'login_submit' => 'Se connecter',
+            'login_failed' => 'Mot de passe incorrect.',
+            'logout' => 'Se déconnecter',
+            'back_gallery' => 'Retour à la galerie',
+
             'viewer_label' => 'Visionneuse de photos',
             'viewer_slide' => 'diapositive',
             'viewer_carousel' => 'carrousel',
@@ -133,5 +192,17 @@ final class Messages
             ['id' => 'ana-gm', 'group' => 'ana'],
             ['id' => 'ana-ab', 'group' => 'ana'],
         ];
+    }
+
+    /** « 2026-11-30 » -> « lundi 30 novembre 2026 » (null si la date est invalide). */
+    public static function longDate(string $ymd): ?string
+    {
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $ymd, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return null;
+        }
+        $days = [1 => 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+        $months = [1 => 'janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+        $weekday = (int) date('N', (int) mktime(12, 0, 0, (int) $m[2], (int) $m[3], (int) $m[1]));
+        return sprintf('%s %d %s %s', $days[$weekday], (int) $m[3], $months[(int) $m[2]], $m[1]);
     }
 }

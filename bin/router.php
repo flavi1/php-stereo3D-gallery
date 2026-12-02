@@ -8,6 +8,16 @@ require __DIR__ . '/../src/autoload.php';
 $root = getenv('STEREO3D_ROOT') ?: getcwd();
 $title = getenv('STEREO3D_TITLE') ?: 'Galerie stéréo 3D';
 
-if (Stereo3DGallery\App::run($root, ['title' => $title]) === false) {
+$options = [
+    'title' => $title,
+    'editor' => getenv('STEREO3D_EDITOR') === '1', // toujours éditeur en local (voir bin/stereo3d-gallery)
+    'share' => false,                              // un serveur local n'est pas joignable : pas de lien à partager
+];
+$slideshowDir = getenv('STEREO3D_SLIDESHOW_DIR');
+if (is_string($slideshowDir) && $slideshowDir !== '') {
+    $options['slideshowDir'] = $slideshowDir;
+}
+
+if (Stereo3DGallery\App::run($root, $options) === false) {
     return false;
 }

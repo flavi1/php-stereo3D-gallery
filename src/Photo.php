@@ -36,6 +36,15 @@ final class Photo
         return sprintf('%d %s %s à %s:%s:%s', (int) $m[3], self::MONTHS[$month], $m[1], $m[4], $m[5], $m[6]);
     }
 
+    /** « AAAA-MM-JJ » lu dans le chemin, ou null (arborescence produite par dcim-import). */
+    public function dateKey(): ?string
+    {
+        if (!preg_match('#(?:^|/)(\d{4})/(\d{2})/(\d{2})/[^/]+$#', $this->path, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return null;
+        }
+        return "$m[1]-$m[2]-$m[3]";
+    }
+
     /** Titre court : la date si on la connaît, sinon le nom du fichier. */
     public function title(): string
     {

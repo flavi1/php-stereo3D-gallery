@@ -50,6 +50,35 @@ Le réglage est créé à partir du préréglage sélectionné (rouge/cyan, vert
 
 Le calcul est exact : la photo entière est dessinée une fois, un seul filtre SVG décale la vue droite sur la vue gauche et applique les matrices, dont les coefficients négatifs (Dubois) sont soustraits avant l'unique écrêtage final. Il n'y a ni canvas ni mode de fusion CSS.
 
+## Périodes, sélection et diaporamas
+
+- **Dossier ou période.** `?dir=2026/11/30` affiche un dossier ; `?from=2026-11-01&to=2026-11-30` affiche toutes les photos de l'arborescence `AAAA/MM/JJ/` (celle de dcim-import) entre deux dates incluses, groupées par jour. Une seule borne suffit (« depuis », « jusqu'à »). Le panneau latéral permet de saisir la période puis de décocher des dates ; la page se recharge avec ces dates exclues. Plafond : 5000 photos (option `maxRangePhotos`).
+- **Sélection.** Chaque vignette porte une case à cocher (éditeur seulement) ; « Tout sélectionner » / « Tout désélectionner » agissent sur la page. La sélection est gardée par le navigateur (`sessionStorage`) : on peut la construire en changeant de dossier ou de période.
+- **Enregistrer.** Titre, vitesse, puis « Enregistrer » crée `<titre>.s3d.json` ; « Mettre à jour » réécrit le diaporama chargé. Le fichier est écrit à côté de `index.php` (ou à la racine visée par l'utilitaire en ligne de commande), ou dans `slideshowDir`. Format :
+
+  ```json
+  {"format": "stereo3d-gallery-slideshow", "version": 1, "title": "Vacances", "created": "2026-12-02T10:41:00+01:00",
+   "from": "2026-11-01", "to": "2026-11-30", "excluded": ["2026-11-05"], "interval": 5,
+   "photos": ["2026/11/30/10_00_00.3D.HSBS.jpg"]}
+  ```
+
+  Ni mode d'affichage ni format stéréo : la personne qui lit choisit 2D, 3D ou anaglyphe, et le format de chaque photo est détecté à partir de son nom. Les chemins sont relatifs, sans `..` ni segment caché ; les photos disparues sont ignorées à la lecture.
+- **Charger.** `?show=<identifiant>` ouvre le diaporama ; pour l'éditeur, il devient la sélection (on peut le retoucher puis le mettre à jour). « Lancer le diaporama » démarre la lecture à la vitesse enregistrée. « Rouvrir la période » retrouve la période et les dates décochées.
+- **Télécharger** la photo affichée : bouton dans les contrôles de la visionneuse (fichier d'origine, nommé `AAAA-MM-JJ_HH_MM_SS….ext`).
+
+### Éditeur et visiteur
+
+| | Visiteur | Éditeur |
+|---|---|---|
+| Parcourir dossiers et périodes, lire, télécharger | oui | oui |
+| Ouvrir un diaporama par son lien, copier son lien | oui | oui |
+| Voir la liste des diaporamas | non (on y accède par le lien) | oui |
+| Créer, modifier, supprimer | non (403) | oui |
+
+Le rôle est décidé dans `index.php`, par l'option `editor` : un objet `Editor` (connexion par mot de passe, session PHP : `php -r 'echo password_hash("…", PASSWORD_DEFAULT);'`, puis variable `STEREO3D_EDITOR_HASH` ou `$editorHash`), ou, pour un CMS (Grav, WordPress…), une fonction qui répond « l'utilisateur est connecté et autorisé » : `'editor' => fn () => utilisateur_est_admin()`. Sans option, tout le monde est visiteur.
+
+En local, `bin/stereo3d-gallery` rend toujours éditeur, mais seulement sur une adresse de bouclage : avec `--host=0.0.0.0` le serveur est en lecture seule. Le partage par lien n'est pas proposé en local (`share => false`). Les écritures exigent `Content-Type: application/json`, l'en-tête `X-Stereo3D: 1` et une origine identique, ce qui interdit les envois depuis un autre site.
+
 ## Accessibilité
 
 - La visionneuse est un `<div role="dialog" aria-modal="true">` : un `<dialog>` natif ne peut pas passer en plein écran (Chrome le refuse). Le reste de la page est rendu inerte, le focus est piégé, `Échap` ferme et le focus revient sur la vignette d'origine. Les boîtes « Réglages » et « Calibrage » sont, elles, de vrais `<dialog>` modaux.
@@ -59,14 +88,14 @@ Le calcul est exact : la photo entière est dessinée une fois, un seul filtre S
 
 ## Sécurité
 
-CSP stricte (`default-src 'none'`, scripts et styles `'self'`), protection contre la traversée de chemins et les liens symboliques sortants, JSON embarqué échappé.
+CSP stricte (`default-src 'none'`, scripts et styles `'self'`, requêtes et formulaires limités au même site), protection contre la traversée de chemins et les liens symboliques sortants, JSON embarqué échappé.
 
 ## Tests
 
 ```
 php tests/run.php                      # bibliothèque PHP
 node --test tests/js/layout.test.mjs   # géométrie stéréo
-python3 tests/e2e/run.py               # Playwright + Chrome : modes, pixels des anaglyphes, calibrage, clavier (option --axe)
+python3 tests/e2e/run.py               # Playwright + Chrome : modes, pixels des anaglyphes, calibrage, clavier, sélection et diaporamas, connexion éditeur (option --axe)
 ```
 
 ## Limites

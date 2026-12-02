@@ -8,7 +8,10 @@ declare(strict_types=1);
  */
 
 use Stereo3DGallery\App;
+use Stereo3DGallery\Editor;
 use Stereo3DGallery\Exif;
+use Stereo3DGallery\Messages;
+use Stereo3DGallery\Slideshows;
 use Stereo3DGallery\Gallery;
 use Stereo3DGallery\Photo;
 use Stereo3DGallery\StereoLayout;
@@ -247,6 +250,158 @@ same('bleu', $near(6, 10), 'vignette orientation 6 : le bleu est en haut à gauc
 removeTree($orientDir);
 removeTree($orientCache);
 
+
+// ---------------------------------------------------------------------------
+section('Slideshows : fichiers JSON, validation, sécurité');
+$sg = tempDir();
+foreach (['2026/11/29/09_00_00.jpg', '2026/11/30/10_00_00.jpg', '2026/11/30/11_00_00.3D.HSBS.jpg', '2026/12/01/08_00_00.jpg', '2025/05/05/12_00_00.jpg'] as $f) {
+    makeImage("$sg/$f", 40, 20);
+}
+mkdir("$sg/2026/12/02");
+file_put_contents("$sg/2026/12/02/notes.txt", 'x');
+$sgal = new Gallery($sg);
+
+same('ete-a-la-mer', Slideshows::slug('Été à la mer !'), 'slug : accents et ponctuation');
+same('diaporama', Slideshows::slug('???'), 'slug : titre sans lettre');
+check(Slideshows::validId('ete-2') && !Slideshows::validId('../x') && !Slideshows::validId('A') && !Slideshows::validId(''), 'identifiants valides / invalides');
+$intervalsInJs = [];
+preg_match('/var INTERVALS = \[([\d, ]+)\];/', (string) file_get_contents(__DIR__ . '/../assets/stereo-layout.js'), $im2);
+$intervalsInJs = array_map('intval', explode(',', $im2[1] ?? ''));
+same($intervalsInJs, Slideshows::INTERVALS, 'vitesses : mêmes valeurs en PHP et en JavaScript');
+
+$store = new Slideshows($sg);
+$good = ['title' => '  Fin de novembre ', 'from' => '2026-11-29', 'to' => '2026-11-30', 'excluded' => ['2026-11-29'], 'interval' => 8,
+    'photos' => ['2026/11/30/10_00_00.jpg', '2026/11/30/11_00_00.3D.HSBS.jpg', '2026/11/30/10_00_00.jpg', 'absente.jpg']];
+$res = $store->save($good, $sgal);
+same('fin-de-novembre', $res['id'] ?? null, 'enregistrement : identifiant tiré du titre');
+$loaded = $store->load('fin-de-novembre');
+same('Fin de novembre', $loaded['title'] ?? null, 'titre nettoyé');
+same(['2026/11/30/10_00_00.jpg', '2026/11/30/11_00_00.3D.HSBS.jpg'], $loaded['photos'] ?? null, 'photos : doublons et fichiers absents écartés');
+same([8, '2026-11-29', '2026-11-30', ['2026-11-29']], [$loaded['interval'], $loaded['from'], $loaded['to'], $loaded['excluded']], 'vitesse, période et dates décochées conservées');
+$raw = json_decode((string) file_get_contents("$sg/fin-de-novembre.s3d.json"), true);
+check(!array_key_exists('layout', $raw) && !array_key_exists('mode', $raw), 'aucun mode 3D n’est stocké');
+$again = $store->save($good, $sgal);
+same('fin-de-novembre-2', $again['id'] ?? null, 'même titre : nom rendu unique');
+$created = $store->load('fin-de-novembre')['created'];
+$upd = $store->save(['title' => 'Renommé'] + $good, $sgal, 'fin-de-novembre');
+same('fin-de-novembre', $upd['id'] ?? null, 'mise à jour : même fichier');
+same([$created, 'Renommé'], [$store->load('fin-de-novembre')['created'], $store->load('fin-de-novembre')['title']], 'mise à jour : date de création conservée, titre changé');
+same(['error' => 'not_found'], $store->save($good, $sgal, 'inconnu'), 'mise à jour d’un inconnu refusée');
+same(['error' => 'empty'], $store->save(['photos' => ['absente.jpg']] + $good, $sgal), 'aucune photo existante : refusé');
+same(['error' => 'invalid'], $store->save(['photos' => ['../x.jpg']] + $good, $sgal), 'chemin « .. » refusé');
+same(['error' => 'invalid'], $store->save(['photos' => ['.cache/x.jpg']] + $good, $sgal), 'segment caché refusé');
+same(['error' => 'invalid'], $store->save(['photos' => ['notes.txt']] + $good, $sgal), 'extension non image refusée');
+same(['error' => 'invalid'], $store->save(['from' => '2026-13-40'] + $good, $sgal), 'date invalide refusée');
+same(['error' => 'invalid'], $store->save(['title' => '   '] + $good, $sgal), 'titre vide refusé');
+same(5, Slideshows::normalize(['interval' => 7] + $good)['interval'], 'vitesse inconnue : valeur par défaut');
+same(2, count($store->all()), 'liste : deux diaporamas');
+file_put_contents("$sg/mauvais.s3d.json", '{"format":"autre"}');
+file_put_contents("$sg/cassé.s3d.json", '{');
+same(2, count($store->all()), 'liste : fichiers invalides ignorés');
+check($store->delete('fin-de-novembre-2') && !$store->delete('fin-de-novembre-2') && !$store->delete('../etc'), 'suppression');
+
+section('Gallery : période AAAA/MM/JJ');
+$days = $sgal->days('2026-11-30', '2026-12-02');
+same([['date' => '2026-11-30', 'count' => 2], ['date' => '2026-12-01', 'count' => 1]], $days, 'jours entre deux dates (jour sans image ignoré)');
+same(1, count($sgal->days('0000-01-01', '2025-12-31')), 'période ouverte vers le passé');
+same(3, count($sgal->days('2026-01-01', '9999-12-31')), 'période ouverte vers l’avenir');
+same(['10_00_00.jpg', '11_00_00.3D.HSBS.jpg'], array_map(static fn ($p) => $p->name, $sgal->dayPhotos('2026-11-30')), 'photos d’un jour, triées');
+same('2026-11-30', $sgal->dayPhotos('2026-11-30')[0]->dateKey(), 'Photo::dateKey');
+same('lundi 30 novembre 2026', Messages::longDate('2026-11-30'), 'date longue');
+
+section('App : période, diaporama, rôles éditeur / visiteur');
+$sv = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/index.php'];
+$o = ['cacheDir' => $cache, 'passthrough' => false];
+$data = static function (?\Stereo3DGallery\Response $r): array {
+    preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', (string) $r->body, $mm);
+    return json_decode($mm[1] ?? 'null', true) ?? [];
+};
+$r = App::respond(['from' => '2026-11-29', 'to' => '2026-12-01'], $sv, $sg, $o);
+same(200, $r->status, 'période : 200');
+same(4, count($data($r)['photos']), 'période : toutes les photos de la période');
+check(str_contains($r->body, 'lundi 30 novembre 2026') && str_contains($r->body, 'name="days[]"'), 'période : un titre et une case par jour');
+$r = App::respond(['from' => '2026-11-29', 'to' => '2026-12-01', 'sel' => '1', 'days' => ['2026-11-30']], $sv, $sg, $o);
+same(2, count($data($r)['photos']), 'dates décochées : leurs photos ne sont plus listées');
+same(['2026-11-29', '2026-12-01'], $data($r)['range']['excluded'], 'dates décochées transmises au script');
+check(str_contains($r->body, 'value="2026-11-29">') && !preg_match('/value="2026-11-29" checked/', $r->body), 'case décochée dans le panneau');
+same(3, count($data(App::respond(['from' => '2026-11-30'], $sv, $sg, $o))['photos']), 'seulement « from » : jusqu’à la fin');
+$r = App::respond(['from' => '2026-12-01', 'to' => '2026-11-01'], $sv, $sg, $o);
+check(str_contains($r->body, 'Période invalide') && $data($r)['photos'] === [], 'période inversée : message, aucune photo');
+$r = App::respond(['from' => 'pas-une-date'], $sv, $sg, $o);
+check(str_contains($r->body, 'Période invalide'), 'date mal formée : message');
+$r = App::respond(['from' => '2026-11-29', 'to' => '2026-12-01'], $sv, $sg, $o + ['maxRangePhotos' => 2]);
+check(str_contains($r->body, 'Trop de photos') && count($data($r)['photos']) === 1, 'plafond du nombre de photos');
+
+// visiteur : voit un diaporama par son lien, mais ni cases, ni liste, ni enregistrement
+$r = App::respond(['show' => 'fin-de-novembre'], $sv, $sg, $o);
+same(200, $r->status, 'diaporama ouvert par son lien');
+$d = $data($r);
+same([2, 'Renommé', 8, false, true], [count($d['photos']), $d['slideshow']['title'], $d['slideshow']['interval'], $d['editor'], $d['share']], 'visiteur : photos, titre, vitesse, partage proposé');
+check(!str_contains($r->body, 'class="pick"') && !str_contains($r->body, 'id="ss-save"') && $d['slideshows'] === [], 'visiteur : pas de cases, pas d’enregistrement, pas de liste');
+check(str_contains($r->body, 'id="viewer-share"') && str_contains($r->body, 'id="viewer-download"'), 'boutons télécharger et partager');
+same(404, App::respond(['show' => 'inconnu'], $sv, $sg, $o)->status, 'diaporama inconnu : 404');
+same(404, App::respond(['show' => '../etc/passwd'], $sv, $sg, $o)->status, 'identifiant hostile : 404');
+unlink("$sg/2026/11/30/10_00_00.jpg");
+$r = App::respond(['show' => 'fin-de-novembre'], $sv, $sg, $o);
+check(str_contains($r->body, '1 photo(s) de ce diaporama n’existent plus') && count($data($r)['photos']) === 1, 'photo disparue : signalée, le reste s’affiche');
+makeImage("$sg/2026/11/30/10_00_00.jpg", 40, 20);
+
+// éditeur
+$oe = $o + ['editor' => true];
+$r = App::respond(['from' => '2026-11-29', 'to' => '2026-12-01'], $sv, $sg, $oe);
+$d = $data($r);
+check($d['editor'] === true && substr_count($r->body, 'class="pick"') === 4 && str_contains($r->body, 'id="ss-save"'), 'éditeur : cases à cocher et formulaire d’enregistrement');
+same(1, count($d['slideshows']), 'éditeur : liste des diaporamas');
+$oc = $o + ['editor' => static fn (): bool => true, 'share' => false];
+$d = $data(App::respond(['show' => 'fin-de-novembre'], $sv, $sg, $oc));
+check($d['editor'] === true && $d['share'] === false && !str_contains(App::respond(['show' => 'fin-de-novembre'], $sv, $sg, $oc)->body, 'id="viewer-share"'), 'fonction « editor » acceptée ; partage désactivé (mode local)');
+
+// API d'écriture
+$post = ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/index.php', 'CONTENT_TYPE' => 'application/json', 'HTTP_X_STEREO3D' => '1', 'HTTP_HOST' => 'galerie.test'];
+$payload = json_encode(['title' => 'Via API', 'interval' => 3, 'photos' => ['2026/12/01/08_00_00.jpg']]);
+same(403, App::respond(['api' => 'save'], $post, $sg, $o, $payload)->status, 'visiteur : enregistrement refusé (403)');
+same(403, App::respond(['api' => 'delete'], $post, $sg, $o, '{"id":"fin-de-novembre"}')->status, 'visiteur : suppression refusée (403)');
+$r = App::respond(['api' => 'save'], $post, $sg, $oe, $payload);
+same(200, $r->status, 'éditeur : enregistrement 200');
+same('via-api', json_decode((string) $r->body, true)['id'] ?? null, 'identifiant renvoyé');
+check(is_file("$sg/via-api.s3d.json"), 'fichier créé à la racine');
+same(400, App::respond(['api' => 'save'], ['CONTENT_TYPE' => 'text/plain'] + $post, $sg, $oe, $payload)->status, 'type de contenu non JSON refusé');
+same(400, App::respond(['api' => 'save'], array_diff_key($post, ['HTTP_X_STEREO3D' => 1]), $sg, $oe, $payload)->status, 'sans en-tête X-Stereo3D refusé');
+same(400, App::respond(['api' => 'save'], $post + ['HTTP_ORIGIN' => 'https://pirate.test'], $sg, $oe, $payload)->status, 'origine étrangère refusée');
+same(200, App::respond(['api' => 'save'], ['HTTP_ORIGIN' => 'https://galerie.test'] + $post, $sg, $oe, json_encode(['title' => 'Même origine', 'photos' => ['2026/12/01/08_00_00.jpg']]))->status, 'même origine acceptée');
+same(400, App::respond(['api' => 'save'], $post, $sg, $oe, '{pas du json')->status, 'JSON invalide : 400');
+same(422, App::respond(['api' => 'save'], $post, $sg, $oe, json_encode(['title' => 'Vide', 'photos' => ['inconnue.jpg']]))->status, 'sélection sans photo existante : 422');
+same(400, App::respond(['api' => 'save'], $post, $sg, $oe, json_encode(['id' => '../x', 'title' => 'x', 'photos' => ['2026/12/01/08_00_00.jpg']]))->status, 'identifiant hostile : 400');
+same(404, App::respond(['api' => 'delete'], $post, $sg, $oe, '{"id":"inconnu"}')->status, 'suppression d’un inconnu : 404');
+$r = App::respond(['api' => 'delete'], $post, $sg, $oe, '{"id":"via-api"}');
+check($r->status === 200 && !is_file("$sg/via-api.s3d.json"), 'suppression');
+same(404, App::respond(['api' => 'autre'], $post, $sg, $oe, '{}')->status, 'action inconnue : 404');
+same(404, App::respond(['login' => ''], $post, $sg, $oe, 'password=x')->status, 'connexion absente sans objet Editor');
+$ro = tempDir();
+$store2 = new Slideshows($ro);
+chmod($ro, 0555);
+if (!is_writable($ro)) { // (un utilisateur root peut toujours écrire)
+    $r = App::respond(['api' => 'save'], $post, $sg, $oe + ['slideshowDir' => $ro], $payload);
+    same(500, $r->status, 'dossier non inscriptible : 500 not_writable');
+}
+chmod($ro, 0755);
+rmdir($ro);
+$other = tempDir();
+App::respond(['api' => 'save'], $post, $sg, $oe + ['slideshowDir' => $other], $payload);
+check(is_file("$other/via-api.s3d.json"), 'option slideshowDir : fichier écrit ailleurs');
+removeTree($other);
+
+// connexion par mot de passe
+$editor = new Editor(password_hash('secret', PASSWORD_DEFAULT));
+check($editor->check('secret') && !$editor->check('Secret') && !$editor->check('') && !(new Editor(''))->check(''), 'Editor : mot de passe vérifié, jamais de mot de passe vide');
+$oa = $o + ['editor' => $editor];
+$r = App::respond(['login' => ''], $sv, $sg, $oa);
+check($r->status === 200 && str_contains($r->body, 'type="password"') && str_contains($r->headers['Content-Security-Policy'], "form-action 'self'"), 'page de connexion');
+$r = App::respond([], $sv, $sg, $oa);
+check(str_contains($r->body, 'href="?login"') && !str_contains($r->body, 'class="pick"'), 'visiteur : lien de connexion, aucun outil d’édition');
+same(403, App::respond(['api' => 'save'], $post, $sg, $oa, $payload)->status, 'sans session : 403');
+removeTree($sg);
+
 // ---------------------------------------------------------------------------
 section('App : réponses HTTP');
 $server = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/photos/index.php'];
@@ -273,7 +428,8 @@ same(404, App::respond(['dir' => '../'], $server, $root, $opts)->status, 'dir ho
 same(404, App::respond(['dir' => 'inexistant'], $server, $root, $opts)->status, 'dir inconnu : 404');
 same(404, App::respond(['thumb' => '../etc/passwd'], $server, $root, $opts)->status, 'thumb hors racine : 404');
 same(404, App::respond(['thumb' => 'notes.txt'], $server, $root, $opts)->status, 'thumb non image : 404');
-same(405, App::respond([], ['REQUEST_METHOD' => 'POST'] + $server, $root, $opts)->status, 'POST : 405');
+same(405, App::respond([], ['REQUEST_METHOD' => 'PUT'] + $server, $root, $opts)->status, 'PUT : 405');
+same(404, App::respond([], ['REQUEST_METHOD' => 'POST'] + $server, $root, $opts, '')->status, 'POST sans route : 404');
 same(500, App::respond([], $server, $root . '/inexistant', $opts)->status, 'racine invalide : 500');
 
 $r = App::respond(['asset' => 'viewer.js'], $server, $root, $opts);
@@ -300,7 +456,7 @@ makeImage("$root/evil/</script><script>alert(2)</script>.png", 40, 20, 'png');
 $r = App::respond(['dir' => 'evil'], $server, $root, $opts);
 same(200, $r->status, 'dossier hostile servi');
 check(!str_contains($r->body, '<img src=x') && !str_contains($r->body, '<script>alert'), 'aucune balise injectée dans le HTML');
-check(substr_count($r->body, '</script>') === 3, 'le JSON embarqué ne peut pas fermer la balise <script>');
+check(substr_count($r->body, '</script>') === 4, 'le JSON embarqué ne peut pas fermer la balise <script>');
 preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', $r->body, $m);
 check(is_array(json_decode($m[1], true)), 'JSON embarqué valide malgré les noms hostiles');
 

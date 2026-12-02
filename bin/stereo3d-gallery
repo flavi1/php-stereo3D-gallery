@@ -7,19 +7,26 @@ declare(strict_types=1);
  * Lance la galerie en local sur un dossier de photos :
  *
  *   php bin/stereo3d-gallery /chemin/vers/photos [--host=127.0.0.1] [--port=8080] [--title="Ma galerie"]
+ *                                                 [--slideshow-dir=DOSSIER]
+ *
+ * En local (adresse de bouclage), vous êtes toujours éditeur : vous créez, modifiez et supprimez des
+ * diaporamas (fichiers « *.s3d.json » à la racine du dossier de photos, ou dans --slideshow-dir). Si vous
+ * exposez le serveur sur le réseau (--host=0.0.0.0), il devient en lecture seule : pour éditer à distance,
+ * utilisez index.php avec une connexion. Le partage par lien n'est pas proposé en local.
  */
 $host = '127.0.0.1';
 $port = '8080';
 $title = 'Galerie stéréo 3D';
 $dir = null;
+$slideshowDir = '';
 
 foreach (array_slice($argv, 1) as $arg) {
     if ($arg === '-h' || $arg === '--help') {
-        fwrite(STDOUT, "Usage : stereo3d-gallery DOSSIER [--host=HÔTE] [--port=PORT] [--title=TITRE]\n");
+        fwrite(STDOUT, "Usage : stereo3d-gallery DOSSIER [--host=HÔTE] [--port=PORT] [--title=TITRE] [--slideshow-dir=DOSSIER]\n");
         exit(0);
     }
-    if (preg_match('/^--(host|port|title)=(.*)$/', $arg, $m)) {
-        ${$m[1]} = $m[2];
+    if (preg_match('/^--(host|port|title|slideshow-dir)=(.*)$/', $arg, $m)) {
+        ${$m[1] === 'slideshow-dir' ? 'slideshowDir' : $m[1]} = $m[2];
     } elseif ($arg !== '' && $arg[0] !== '-' && $dir === null) {
         $dir = $arg;
     } else {
@@ -38,6 +45,19 @@ if (!ctype_digit($port) || (int) $port < 1 || (int) $port > 65535) {
     exit(2);
 }
 
+if ($slideshowDir !== '') {
+    $slideshowReal = realpath($slideshowDir);
+    if ($slideshowReal === false || !is_dir($slideshowReal)) {
+        fwrite(STDERR, "Dossier des diaporamas introuvable : $slideshowDir\n");
+        exit(2);
+    }
+    putenv('STEREO3D_SLIDESHOW_DIR=' . $slideshowReal);
+}
+$loopback = in_array($host, ['127.0.0.1', 'localhost', '::1', '[::1]'], true);
+putenv('STEREO3D_EDITOR=' . ($loopback ? '1' : '0'));
+if (!$loopback) {
+    fwrite(STDERR, "Attention : $host est joignable depuis le réseau ; la galerie reste en lecture seule (pas d'édition des diaporamas).\n");
+}
 putenv('STEREO3D_ROOT=' . $real);
 putenv('STEREO3D_TITLE=' . $title);
 $command = sprintf(

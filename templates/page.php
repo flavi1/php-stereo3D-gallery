@@ -1,7 +1,8 @@
 <?php
 /**
- * Gabarit de la page. Variables : $t (textes), $title, $pageTitle, $rel, $crumbs, $folders, $photos,
- * $modes, $data, $assetVersion ; helpers : $e (échapper), $q (chemin dans une URL), $fmt (remplacer {n}).
+ * Gabarit de la page. Variables : $t (textes), $title, $pageTitle, $rel, $mode (dir|range|show), $crumbs, $folders,
+ * $photos, $sections, $notice, $from, $to, $days, $slideshow, $reopen, $slideshows, $isEditor, $share,
+ * $editorAuth, $canWrite, $modes, $data, $assetVersion ; helpers : $e (échapper), $q (chemin dans une URL), $fmt (remplacer {n}).
  *
  * @var array<string, string> $t
  */
@@ -10,8 +11,8 @@ $json = json_encode(
     JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
 );
 $groups = [];
-foreach ($modes as $mode) {
-    $groups[$mode['group']][] = $mode['id'];
+foreach ($modes as $displayMode) {
+    $groups[$displayMode['group']][] = $displayMode['id'];
 }
 ?>
 <!doctype html>
@@ -25,9 +26,11 @@ foreach ($modes as $mode) {
 <link rel="stylesheet" href="?asset=viewer.css&amp;v=<?= $assetVersion('viewer.css') ?>">
 <script src="?asset=stereo-layout.js&amp;v=<?= $assetVersion('stereo-layout.js') ?>" defer></script>
 <script src="?asset=viewer.js&amp;v=<?= $assetVersion('viewer.js') ?>" defer></script>
+<script src="?asset=selection.js&amp;v=<?= $assetVersion('selection.js') ?>" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main"><?= $e($t['skip']) ?></a>
+<a class="skip-link" href="#panel"><?= $e($t['panel_title']) ?></a>
 
 <header class="site-header">
     <h1><?= $e($title) ?></h1>
@@ -47,8 +50,19 @@ foreach ($modes as $mode) {
             <?php endif; ?>
         </ol>
     </nav>
+    <?php if ($editorAuth === 'logout') : ?>
+        <form method="post" action="?logout" class="site-header__auth">
+            <span class="badge-editor"><?= $e($t['editor_mode']) ?></span>
+            <button type="submit" class="btn"><?= $e($t['logout']) ?></button>
+        </form>
+    <?php elseif ($editorAuth === 'login') : ?>
+        <p class="site-header__auth"><a href="?login"><?= $e($t['login']) ?></a></p>
+    <?php elseif ($isEditor) : ?>
+        <p class="site-header__auth"><span class="badge-editor"><?= $e($t['editor_mode']) ?></span></p>
+    <?php endif; ?>
 </header>
 
+<div class="layout">
 <main id="main" tabindex="-1">
     <?php if ($folders !== []) : ?>
         <section aria-labelledby="h-folders">
@@ -62,25 +76,106 @@ foreach ($modes as $mode) {
     <?php endif; ?>
 
     <section aria-labelledby="h-photos">
-        <h2 id="h-photos"><?= $e($t['photos']) ?> <span class="count">(<?= $e($fmt($t['photos_count'], ['{n}' => (string) count($photos)])) ?>)</span></h2>
+        <h2 id="h-photos"><?= $e($slideshow['title'] ?? $t['photos']) ?> <span class="count">(<?= $e($fmt($t['photos_count'], ['{n}' => (string) count($photos)])) ?>)</span></h2>
+        <?php if ($notice !== null) : ?>
+            <p class="notice" role="status"><?= $e($notice) ?></p>
+        <?php endif; ?>
         <?php if ($photos === []) : ?>
-            <p><?= $e($t['no_photos']) ?></p>
+            <?php if ($mode === 'dir') : ?><p><?= $e($t['no_photos']) ?></p><?php endif; ?>
         <?php else : ?>
             <noscript><p><?= $e($t['no_js']) ?></p></noscript>
-            <ul class="grid">
-                <?php foreach ($photos as $i => $photo) : ?>
-                    <li>
-                        <a class="thumb" href="<?= $e($photo['url']) ?>" data-index="<?= $i ?>">
-                            <img src="<?= $e($photo['thumb']) ?>" width="<?= (int) $photo['tw'] ?>" height="<?= (int) $photo['th'] ?>"
-                                 alt="<?= $e($photo['alt']) ?>" loading="lazy" decoding="async">
-                            <?php if ($photo['stereo']) : ?><span class="badge" aria-hidden="true"><?= $e($t['badge_3d']) ?></span><?php endif; ?>
-                        </a>
-                    </li>
-                <?php endforeach; ?>
-            </ul>
+            <?php if ($slideshow !== null) : ?>
+                <p><button type="button" id="slideshow-play" class="btn btn--primary" hidden><?= $e($t['slideshow_play']) ?></button></p>
+            <?php endif; ?>
+            <?php foreach ($sections as $n => $section) : ?>
+                <?php if ($section['heading'] !== null) : ?>
+                    <h3 class="day-heading" id="day-<?= $e((string) $section['date']) ?>"><?= $e($section['heading']) ?></h3>
+                <?php endif; ?>
+                <ul class="grid"<?= $section['heading'] !== null ? ' aria-labelledby="day-' . $e((string) $section['date']) . '"' : '' ?>>
+                    <?php foreach ($section['indices'] as $i) : $photo = $photos[$i]; ?>
+                        <li>
+                            <a class="thumb" href="<?= $e($photo['url']) ?>" data-index="<?= $i ?>">
+                                <img src="<?= $e($photo['thumb']) ?>" width="<?= (int) $photo['tw'] ?>" height="<?= (int) $photo['th'] ?>"
+                                     alt="<?= $e($photo['alt']) ?>" loading="lazy" decoding="async">
+                                <?php if ($photo['stereo']) : ?><span class="badge" aria-hidden="true"><?= $e($t['badge_3d']) ?></span><?php endif; ?>
+                            </a>
+                            <?php if ($isEditor) : ?>
+                                <label class="pick"><input type="checkbox" data-path="<?= $e($photo['path']) ?>">
+                                    <span class="pick__box" aria-hidden="true"></span>
+                                    <span class="sr-only"><?= $e($t['js.pick']) ?> : <?= $e($photo['title']) ?></span></label>
+                            <?php endif; ?>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endforeach; ?>
         <?php endif; ?>
     </section>
 </main>
+
+<aside id="panel" class="side" aria-labelledby="panel-title" tabindex="-1">
+    <h2 id="panel-title"><?= $e($t['panel_title']) ?></h2>
+
+    <form method="get" action="" class="side__section">
+        <fieldset>
+            <legend><?= $e($t['period']) ?></legend>
+            <div class="side__row"><label for="f-from"><?= $e($t['from']) ?></label>
+                <input type="date" id="f-from" name="from" value="<?= $e($from) ?>"></div>
+            <div class="side__row"><label for="f-to"><?= $e($t['to']) ?></label>
+                <input type="date" id="f-to" name="to" value="<?= $e($to) ?>"></div>
+            <button type="submit" class="btn"><?= $e($t['show_period']) ?></button>
+        </fieldset>
+    </form>
+
+    <?php if ($mode === 'range' && $days !== []) : ?>
+        <form method="get" action="" class="side__section" id="days-form">
+            <input type="hidden" name="from" value="<?= $e($from) ?>">
+            <input type="hidden" name="to" value="<?= $e($to) ?>">
+            <input type="hidden" name="sel" value="1">
+            <fieldset>
+                <legend><?= $e($t['days_title']) ?></legend>
+                <ul class="days">
+                    <?php foreach ($days as $day) : ?>
+                        <li><label><input type="checkbox" name="days[]" value="<?= $e($day['date']) ?>"<?= $day['included'] ? ' checked' : '' ?>>
+                            <?= $e($day['label']) ?> <span class="count">(<?= (int) $day['count'] ?>)</span></label></li>
+                    <?php endforeach; ?>
+                </ul>
+                <button type="submit" class="btn" id="days-apply"><?= $e($t['days_apply']) ?></button>
+            </fieldset>
+        </form>
+    <?php endif; ?>
+
+    <?php if ($slideshow !== null && $reopen !== null) : ?>
+        <p class="side__section"><a href="<?= $e($reopen) ?>"><?= $e($t['slideshow_reopen']) ?></a></p>
+    <?php endif; ?>
+
+    <?php if ($isEditor) : ?>
+        <section class="side__section" id="selection-box" aria-labelledby="sel-title">
+            <h3 id="sel-title"><?= $e($t['save_title']) ?></h3>
+            <p id="sel-count" class="side__count"></p>
+            <div class="side__buttons">
+                <button type="button" id="sel-all" class="btn"><?= $e($t['select_all']) ?></button>
+                <button type="button" id="sel-none" class="btn"><?= $e($t['select_none']) ?></button>
+            </div>
+            <div class="side__row"><label for="ss-title"><?= $e($t['slideshow_title']) ?></label>
+                <input type="text" id="ss-title" maxlength="120" autocomplete="off" value="<?= $e($slideshow['title'] ?? '') ?>"></div>
+            <div class="side__row"><label for="ss-speed"><?= $e($t['speed']) ?></label>
+                <select id="ss-speed" data-label="<?= $e($t['speed_option']) ?>"></select></div>
+            <div class="side__buttons">
+                <button type="button" id="ss-save" class="btn btn--primary"<?= $canWrite ? '' : ' disabled' ?>><?= $e($t['save_new']) ?></button>
+                <?php if ($slideshow !== null) : ?>
+                    <button type="button" id="ss-update" class="btn"<?= $canWrite ? '' : ' disabled' ?>><?= $e($fmt($t['save_update'], ['{title}' => $slideshow['title']])) ?></button>
+                <?php endif; ?>
+            </div>
+            <p id="ss-message" class="side__message" role="status"></p>
+        </section>
+
+        <section class="side__section" aria-labelledby="ssl-title">
+            <h3 id="ssl-title"><?= $e($t['slideshows']) ?></h3>
+            <ul id="ss-list" class="slideshows"></ul>
+        </section>
+    <?php endif; ?>
+</aside>
+</div>
 
 <?php if ($photos !== []) : ?>
 <div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-labelledby="viewer-title" aria-describedby="viewer-help" tabindex="-1" hidden>
@@ -95,6 +190,10 @@ foreach ($modes as $mode) {
         <div id="viewer-top" class="viewer__bar viewer__bar--top">
             <button type="button" id="viewer-close" class="btn"><?= $e($t['close']) ?></button>
             <h2 id="viewer-title" class="viewer__title"></h2>
+            <a id="viewer-download" class="btn" href="#" download><?= $e($t['download']) ?></a>
+            <?php if ($share && $slideshow !== null) : ?>
+                <button type="button" id="viewer-share" class="btn"><?= $e($t['share']) ?></button>
+            <?php endif; ?>
             <button type="button" id="viewer-settings" class="btn" aria-haspopup="dialog"><?= $e($t['settings']) ?></button>
             <button type="button" id="viewer-fullscreen" class="btn" data-exit="<?= $e($t['exit_fullscreen']) ?>"><?= $e($t['fullscreen']) ?></button>
         </div>
@@ -196,7 +295,7 @@ foreach ($modes as $mode) {
         </div>
     </dialog>
 </div>
-<script type="application/json" id="gallery-data"><?= $json ?></script>
 <?php endif; ?>
+<script type="application/json" id="gallery-data"><?= $json ?></script>
 </body>
 </html>
