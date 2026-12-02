@@ -10,7 +10,9 @@ declare(strict_types=1);
 use Stereo3DGallery\App;
 use Stereo3DGallery\Editor;
 use Stereo3DGallery\Exif;
+use Stereo3DGallery\Media;
 use Stereo3DGallery\Messages;
+use Stereo3DGallery\Music;
 use Stereo3DGallery\Slideshows;
 use Stereo3DGallery\Gallery;
 use Stereo3DGallery\Photo;
@@ -402,29 +404,170 @@ check(str_contains($r->body, 'href="?login"') && !str_contains($r->body, 'class=
 same(403, App::respond(['api' => 'save'], $post, $sg, $oa, $payload)->status, 'sans session : 403');
 removeTree($sg);
 
-section('Fond sonore : <titre>.m3u à côté du diaporama');
+section('Fond sonore : <titre>.m3u, playlists par défaut, origines autorisées, fichiers locaux');
 $mg = tempDir();
+$ext = tempDir(); // « ~/Musique » : hors de la galerie
 makeImage("$mg/2026/12/01/08_00_00.jpg", 40, 20);
 mkdir("$mg/musique");
-file_put_contents("$mg/musique/a.mp3", 'x');
-file_put_contents("$mg/musique/b.ogg", 'x');
-file_put_contents("$mg/musique/texte.txt", 'x');
+mkdir("$ext/Musique");
+foreach (["$mg/musique/a.mp3", "$mg/musique/b.ogg", "$mg/musique/texte.txt", "$ext/Musique/z.mp3"] as $f) {
+    file_put_contents($f, 'x');
+}
 file_put_contents("$mg/ete.diaporama.json", json_encode(['format' => Slideshows::FORMAT, 'version' => 1, 'title' => 'Été', 'photos' => ['2026/12/01/08_00_00.jpg']]));
-file_put_contents("$mg/ete.m3u", "\xEF\xBB\xBF#EXTM3U\n#EXTINF:12,Titre\nmusique/a.mp3\n\nhttp://exemple.test/x.mp3\n/etc/passwd\n../hors.mp3\nmusique/texte.txt\nmusique/absent.mp3\nmusique/b.ogg\nmusique/a.mp3\n");
+file_put_contents("$mg/ete.m3u", "\xEF\xBB\xBF#EXTM3U\n#EXTINF:12,Titre\nmusique/a.mp3\n\nhttp://exemple.test/x.mp3\nhttp://galerie.test/zic/c.mp3\n/zic/d.ogg\n//evil.test/e.mp3\n/etc/passwd\n../hors.mp3\nmusique/texte.txt\nmusique/absent.mp3\nmusique/b.ogg\nmusique/a.mp3\nftp://x/y.mp3\n");
 $mgal = new Gallery($mg);
+$ms = ['REQUEST_URI' => '/index.php', 'HTTP_HOST' => 'galerie.test', 'REQUEST_METHOD' => 'GET'];
+$mcache = tempDir();
+$tracks = Music::tracks("$mg/ete.m3u", $mgal, $ms, [], $mcache);
+same(['/musique/a.mp3', '/zic/c.mp3', '/zic/d.ogg', '/musique/b.ogg'], $tracks, 'web : relatif dans la galerie, même site (adresse ou chemin) ; reste ignoré, sans doublon');
+same(['https://cdn.test/a.mp3'], array_slice(Music::tracks(
+    (function () use ($mg) { file_put_contents("$mg/cdn.m3u", "https://cdn.test/a.mp3\nhttps://autre.test/b.mp3\nhttps://cdn.test/c.txt\n"); return "$mg/cdn.m3u"; })(),
+    $mgal, $ms, ['musicOrigins' => ['https://cdn.test', 'javascript:alert(1)', 'https://x y']], $mcache
+), 0, 5), 'origine déclarée acceptée, les autres refusées');
+same(['https://cdn.test'], Music::origins(['musicOrigins' => ['https://CDN.test', 'ftp://x', "https://a.test/\r\nX: y"]]), 'origines : schéma et forme contrôlés');
+$r = App::respond(['dir' => ''], $ms, $mg, $o + ['musicOrigins' => ['https://cdn.test']]);
+check(str_contains($r->headers['Content-Security-Policy'], "media-src 'self' https://cdn.test"), 'CSP : origine ajoutée à media-src');
+same([], Music::tracks("$mg/absent.m3u", $mgal, $ms, [], $mcache), 'pas de m3u : pas de musique');
+
+// local : fichiers de l'ordinateur, adresses signées
+$homeBefore = getenv('HOME');
+putenv("HOME=$ext");
+file_put_contents("$mg/loc.m3u", "~/Musique/z.mp3\n$ext/Musique/z.mp3\n../" . basename($ext) . "/Musique/z.mp3\n/etc/hostname\n~/Musique/inconnu.mp3\n");
+$loc = Music::tracks("$mg/loc.m3u", $mgal, $ms, ['localMusic' => true], $mcache);
+same(1, count($loc), 'local : trois écritures du même fichier, fichiers non son ou absents ignorés');
+check(str_starts_with($loc[0] ?? '', '?music=') && str_contains($loc[0], '&sig='), 'local : adresse signée');
+parse_str(substr($loc[0], 1), $q);
+same(realpath("$ext/Musique/z.mp3"), Music::verify($q['music'], $q['sig'], $mcache), 'signature valide : chemin retrouvé');
+same(null, Music::verify($q['music'], str_repeat('0', 64), $mcache), 'signature fausse refusée');
+same(null, Music::verify(rtrim(strtr(base64_encode('/etc/passwd'), '+/', '-_'), '='), Music::sign('/etc/passwd', $mcache), $mcache), 'chemin non son refusé même signé');
+check(array_filter(Music::tracks("$mg/loc.m3u", $mgal, $ms, [], $mcache), static fn (string $u): bool => str_starts_with($u, '?music=')) === [], 'hors mode local : aucune adresse signée, fichiers de l’ordinateur non lus');
+$ol = ['localMusic' => true, 'cacheDir' => $mcache] + $o;
+$r = App::respond(['music' => $q['music'], 'sig' => $q['sig']], $ms, $mg, $ol);
+check($r->status === 200 && ($r->headers['Content-Type'] ?? '') === 'audio/mpeg', 'route ?music= : fichier servi avec le bon type ');
+same(404, App::respond(['music' => $q['music'], 'sig' => $q['sig']], $ms, $mg, $o)->status, 'route ?music= inactive hors mode local');
+same(404, App::respond(['music' => $q['music'], 'sig' => 'faux'], $ms, $mg, $ol)->status, 'route ?music= : signature fausse = 404');
+putenv($homeBefore === false ? 'HOME' : "HOME=$homeBefore");
+
+// diaporama enregistré : son <id>.m3u ; vues non enregistrées : .playlist.m3u le plus proche
 $mstore = new Slideshows($mg);
-same(['musique/a.mp3', 'musique/b.ogg'], $mstore->music('ete', $mgal), 'm3u : chemins relatifs valides seulement, sans doublon');
-same([], $mstore->music('absent', $mgal), 'pas de m3u : pas de musique');
-same([], $mstore->music('../ete', $mgal), 'identifiant hostile : rien');
-check($mgal->audio('musique/a.mp3') !== null && $mgal->audio('musique/texte.txt') === null && $mgal->audio('../x.mp3') === null, 'Gallery::audio : extensions et chemins contrôlés');
-$r = App::respond(['show' => 'ete'], $sv, $mg, $o);
-$d = $data($r);
-same(['/musique/a.mp3', '/musique/b.ogg'], $d['music'], 'page : adresses des morceaux');
-check(str_contains($r->body, 'id="viewer-music"') && str_contains($r->headers['Content-Security-Policy'], "media-src 'self'"), 'bouton musique et CSP media-src');
+$r = App::respond(['show' => 'ete'], $ms, $mg, $o);
+same(['/musique/a.mp3', '/zic/c.mp3', '/zic/d.ogg', '/musique/b.ogg'], $data($r)['music'], 'diaporama : morceaux de <id>.m3u');
+check(str_contains($r->body, 'id="viewer-music"'), 'bouton musique présent');
 unlink("$mg/ete.m3u");
-$r = App::respond(['show' => 'ete'], $sv, $mg, $o);
+$r = App::respond(['show' => 'ete'], $ms, $mg, $o);
 check(!str_contains($r->body, 'id="viewer-music"') && $data($r)['music'] === [], 'sans m3u : pas de bouton musique');
+file_put_contents("$mg/.playlist.m3u", "musique/a.mp3\n");
+file_put_contents("$mg/2026/.playlist.m3u", "../musique/b.ogg\n");
+file_put_contents("$mg/2026/12/01/.playlist.m3u", "../../../musique/a.mp3\n../../../musique/b.ogg\n");
+same("$mg/2026/12/01/.playlist.m3u", Music::defaultPlaylist($mgal, '2026-12-01'), 'playlist du jour prioritaire');
+same("$mg/2026/.playlist.m3u", Music::defaultPlaylist($mgal, '2026-11-30'), 'sinon celle de l’année (pas de mois ici)');
+same("$mg/.playlist.m3u", Music::defaultPlaylist($mgal, '2025-01-01'), 'sinon celle de la racine');
+same("$mg/2026/12/01/.playlist.m3u", Music::defaultPlaylist($mgal, null, '2026/12/01'), 'dossier AAAA/MM/JJ : même chaîne');
+same("$mg/.playlist.m3u", Music::defaultPlaylist($mgal, null, 'musique'), 'dossier hors calendrier : racine');
+same(['/musique/a.mp3', '/musique/b.ogg'], $data(App::respond(['dir' => '2026/12/01'], $ms, $mg, $o))['music'], 'page de dossier : playlist du jour');
+same(['/musique/b.ogg'], $data(App::respond(['from' => '2026-11-30', 'to' => '2026-12-01'], $ms, $mg, $o))['music'], 'période : playlist de la date de début');
+same(['/musique/a.mp3'], $data(App::respond([], $ms, $mg, $o))['music'], 'racine : .playlist.m3u de la racine');
+check(!is_file($mg . '/ete.m3u') && !str_contains(implode(' ', $data(App::respond(['show' => 'ete'], $ms, $mg, $o))['music']), 'a.mp3'), 'diaporama enregistré sans m3u : pas de playlist par défaut');
 removeTree($mg);
+removeTree($ext);
+removeTree($mcache);
+
+
+// ---------------------------------------------------------------------------
+section('Vidéos : renseignements, index SQLite, vignettes, plages d’octets');
+$ffmpeg = Media::binary('ffmpeg');
+if ($ffmpeg === null || Media::binary('ffprobe') === null) {
+    echo "  (ffmpeg / ffprobe absents : tests vidéo ignorés)\n";
+} else {
+    $vg = tempDir();
+    $vc = tempDir();
+    mkdir("$vg/2026/12/01", 0775, true);
+    $mk = static function (string $out, array $extra = []) use ($ffmpeg): void {
+        Media::run(array_merge([$ffmpeg, '-v', 'error', '-y'], $extra, [
+            '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=10:duration=2', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', $out,
+        ]), 60);
+    };
+    $mk("$vg/2026/12/01/10_00_00.mp4");
+    $mk("$vg/2026/12/01/10_01_00.3D.HSBS.mp4");
+    Media::run([$ffmpeg, '-v', 'error', '-y', '-display_rotation', '90', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=10:duration=1',
+        '-pix_fmt', 'yuv420p', '-c:v', 'libx264', "$vg/2026/12/01/10_02_00.mp4"], 60);
+    file_put_contents("$vg/2026/12/01/10_03_00.mp4", 'ceci n’est pas une vidéo');
+    check(is_file("$vg/2026/12/01/10_00_00.mp4"), 'vidéo de test créée');
+    $info = Media::probe("$vg/2026/12/01/10_00_00.mp4");
+    same(['video', 320, 180], [$info['kind'], $info['w'], $info['h']], 'ffprobe : type et dimensions');
+    check(abs($info['duration'] - 2.0) < 0.3, 'ffprobe : durée');
+    $rot = Media::probe("$vg/2026/12/01/10_02_00.mp4");
+    same([180, 320], [$rot['w'], $rot['h']], 'vidéo tournée de 90° : dimensions affichées échangées');
+
+    $media = new Media($vc);
+    $vgal = new Gallery($vg);
+    $vgal->useMedia($media);
+    $photos = $vgal->dayPhotos('2026-12-01');
+    same(['10_00_00.mp4', '10_01_00.3D.HSBS.mp4', '10_02_00.mp4', '10_03_00.mp4'], array_map(static fn ($p) => $p->name, $photos), 'les vidéos sont listées avec les photos');
+    same(['video', true, 'hsbs'], [$photos[1]->kind, $photos[1]->isVideo(), $photos[1]->layout->value], 'vidéo 3D : format lu dans le nom');
+    same([1920, 1080], [$photos[3]->width, $photos[3]->height], 'vidéo illisible : 16/9 par défaut');
+    check(str_starts_with($photos[0]->alt(), 'Vidéo'), 'texte alternatif « Vidéo … »');
+    $db = new PDO("sqlite:$vc/index.sqlite");
+    same(3, (int) $db->query('SELECT COUNT(*) FROM media')->fetchColumn(), 'index SQLite : 3 vidéos lisibles mémorisées (pas la fausse)');
+    $db->exec("UPDATE media SET w = 999 WHERE path LIKE '%10_00_00.mp4'");
+    same(999, $vgal->dayPhotos('2026-12-01')[0]->width, 'index : une ligne à jour est réutilisée sans relire le fichier');
+    touch("$vg/2026/12/01/10_00_00.mp4", time() + 10);
+    clearstatcache();
+    same(320, $vgal->dayPhotos('2026-12-01')[0]->width, 'index : fichier modifié, renseignements relus');
+    check(Media::probe("$vg/2026/12/01/10_03_00.mp4")['w'] === 0, 'probe : vidéo illisible = dimensions inconnues');
+
+    $thumbs = new Thumbnailer($vc . '/t', 300, 300);
+    $t = $thumbs->ensure("$vg/2026/12/01/10_00_00.mp4", StereoLayout::Mono);
+    $ti = $t === null ? false : getimagesize($t);
+    same([300, 169], $ti ? [$ti[0], $ti[1]] : null, 'vignette extraite d’une vidéo 16/9');
+    $t3 = $thumbs->ensure("$vg/2026/12/01/10_01_00.3D.HSBS.mp4", StereoLayout::HalfSbs);
+    $ti3 = $t3 === null ? false : getimagesize($t3);
+    check($ti3 !== false && abs($ti3[0] / $ti3[1] - (320 / 180)) < 0.03, 'vidéo 3D demi-largeur : vignette de la vue gauche, au bon rapport');
+    $tp = $thumbs->ensure("$vg/2026/12/01/10_03_00.mp4", StereoLayout::Mono);
+    $tpi = $tp === null ? false : getimagesize($tp);
+    same([300, 169], $tpi ? [$tpi[0], $tpi[1]] : null, 'vidéo illisible : vignette d’attente 16/9');
+
+    // plages d'octets : un lecteur vidéo en a besoin pour avancer dans le film
+    $sv2 = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/2026/12/01/10_00_00.mp4'];
+    $po = ['passthrough' => true, 'cacheDir' => $vc];
+    $size = filesize("$vg/2026/12/01/10_00_00.mp4");
+    $r = App::respond([], $sv2, $vg, $po);
+    check($r->status === 200 && ($r->headers['Accept-Ranges'] ?? '') === 'bytes' && ($r->headers['Content-Type'] ?? '') === 'video/mp4', 'vidéo : 200, Accept-Ranges, type MIME');
+    $r = App::respond([], ['HTTP_RANGE' => 'bytes=0-99'] + $sv2, $vg, $po);
+    same([206, 'bytes 0-99/' . $size, 100], [$r->status, $r->headers['Content-Range'] ?? null, $r->length], 'plage : 206 et Content-Range');
+    $r = App::respond([], ['HTTP_RANGE' => 'bytes=-50'] + $sv2, $vg, $po);
+    same([206, $size - 50, 50], [$r->status, $r->offset, $r->length], 'plage finale « -50 »');
+    $r = App::respond([], ['HTTP_RANGE' => 'bytes=100-'] + $sv2, $vg, $po);
+    same([206, 100, $size - 100], [$r->status, $r->offset, $r->length], 'plage ouverte « 100- »');
+    same(416, App::respond([], ['HTTP_RANGE' => "bytes=$size-"] + $sv2, $vg, $po)->status, 'plage hors du fichier : 416');
+    $r = App::respond([], ['HTTP_RANGE' => 'bytes=10-5'] + $sv2, $vg, $po);
+    same(416, $r->status, 'plage inversée : 416');
+    ob_start();
+    @App::respond([], ['HTTP_RANGE' => 'bytes=5-9'] + $sv2, $vg, $po)->send();
+    $sent = (string) ob_get_clean();
+    same(file_get_contents("$vg/2026/12/01/10_00_00.mp4", false, null, 5, 5), $sent, 'envoi d’une plage : les octets demandés, pas plus');
+    same(404, App::respond([], ['REQUEST_URI' => '/2026/12/01/absent.mp4'] + $sv2, $vg, $po)->status, 'vidéo absente : 404');
+    $img = tempDir();
+    makeImage("$img/p.jpg", 20, 10);
+    same(null, App::respond([], ['REQUEST_URI' => '/p.jpg'] + $sv2, $img, ['passthrough' => true, 'cacheDir' => $vc]), 'image : laissée au serveur interne');
+    removeTree($img);
+
+    // page : vidéos dans le JSON, vignette
+    $r = App::respond(['dir' => '2026/12/01'], ['REQUEST_URI' => '/index.php', 'REQUEST_METHOD' => 'GET'], $vg, ['cacheDir' => $vc, 'passthrough' => false]);
+    $d = $data($r);
+    same(['video', 'video', 'video', 'video'], array_column($d['photos'], 'kind'), 'page : kind=video dans les données');
+    same(2, $d['photos'][0]['duration'] ?? null, 'page : durée arrondie');
+    check(str_contains($r->body, 'badge--video'), 'page : badge vidéo');
+    $thumbUrl = $d['photos'][0]['thumb'];
+    parse_str(substr($thumbUrl, 1), $tq);
+    $rt = App::respond($tq, ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/index.php'], $vg, ['cacheDir' => $vc, 'passthrough' => false]);
+    check($rt->status === 200 && ($rt->headers['Content-Type'] ?? '') === 'image/jpeg', 'route ?thumb= pour une vidéo : JPEG');
+    // une vidéo peut entrer dans un diaporama
+    $vstore = new Slideshows($vg);
+    same('clips', $vstore->save(['title' => 'Clips', 'photos' => ['2026/12/01/10_00_00.mp4']], $vgal)['id'] ?? null, 'diaporama : vidéo acceptée');
+    removeTree($vg);
+    removeTree($vc);
+}
 
 // ---------------------------------------------------------------------------
 section('App : réponses HTTP');

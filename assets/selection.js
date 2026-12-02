@@ -205,9 +205,22 @@
             if (!result.ok) { failure(result); return; }
             data.slideshows = result.json.slideshows;
             renderList();
-            message(fmt(id ? t.updated : t.saved, { title: titleEl.value.trim() }));
+            var title = titleEl.value.trim();
+            if (id && data.slideshow) { // le titre est modifiable : la page suit (le nom du fichier ne change pas)
+                data.slideshow.title = title;
+                var heading = document.getElementById('h-photos');
+                if (heading && heading.firstChild) { heading.firstChild.nodeValue = title + ' '; }
+                if (updateBtn) { updateBtn.textContent = fmt(updateBtn.getAttribute('data-label'), { title: title }); }
+                document.title = title + document.title.slice(document.title.indexOf(' – '));
+            }
+            message(fmt(id ? t.updated : t.saved, { title: title }));
         }, function () { message(t.error_network); });
     }
+
+    // Aide : musique de fond
+    var helpDialog = $('music-help');
+    $('music-help-btn').addEventListener('click', function () { helpDialog.showModal(); });
+    $('music-help-close').addEventListener('click', function () { helpDialog.close(); });
 
     saveBtn.addEventListener('click', function () { save(null); });
     if (updateBtn && data.slideshow) {

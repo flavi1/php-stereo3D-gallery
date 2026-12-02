@@ -66,6 +66,15 @@ def make_gallery(base: Path) -> None:
     for day, name in (("2026/11/29", "09_00_00.jpg"), ("2026/12/01", "08_00_00.jpg")):
         (base / day).mkdir(parents=True)
         mono.save(base / day / name)
+    if shutil.which("ffmpeg"):  # deux vidéos VP9 de 2 s dans un jour à part : une 2D, une 3D demi-largeur
+        (base / "2026/12/02").mkdir(parents=True)
+        sbs.save(base / "_sbs.png")
+        mono.save(base / "_mono.png")
+        for src, name in (("_mono.png", "09_00_00.webm"), ("_sbs.png", "09_01_00.3D.HSBS.webm")):
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-framerate", "10", "-i", str(base / src), "-t", "2",
+                            "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "35", "-pix_fmt", "yuv420p", "-an", str(base / "2026/12/02" / name)], check=True)
+        (base / "_sbs.png").unlink()
+        (base / "_mono.png").unlink()
     # bandes de couleurs exactes (gauche | droite) pour vérifier les pixels des anaglyphes
     (base / "couleurs").mkdir()
     bands = Image.new("RGB", (400, 200))
@@ -137,6 +146,7 @@ def main() -> int:
             run_checks(page, c, args, base)
             page.close()
             run_selection_checks(browser, c, args, base, gallery, tmp, env)
+            run_video_checks(browser, c, args, base)
             browser.close()
     finally:
         server.terminate()
@@ -793,6 +803,106 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
         server.terminate()
     errors = [e for e in errors if "401" not in e]  # le mauvais mot de passe est volontaire
     c.check(not errors, f"aucune erreur console/JS (sélection) {errors[:3] if errors else ''}")
+
+
+def run_video_checks(browser, c: Checker, args, base: str) -> None:
+    """Vidéos : vignettes, lecture 2D / 3D / anaglyphe, synchronisation des deux yeux, diaporama, plages d'octets."""
+    if not shutil.which("ffmpeg"):
+        print("Vidéos : ffmpeg absent, tests ignorés")
+        return
+    print("Vidéos")
+    errors: list[str] = []
+    ctx = browser.new_context(viewport=VIEW, locale="fr-FR")
+    page = ctx.new_page()
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(f"{base}?dir=2026/12/02")
+    page.wait_for_function("() => [...document.images].every(i => i.complete)")
+    c.check(page.locator("a.thumb").count() == 2 and page.locator(".badge--video").count() == 2, "deux vidéos listées avec leur badge")
+    c.check("0:02" in page.inner_text(".badge--video").replace("\n", ""), "durée affichée sur la vignette")
+    c.check(page.evaluate("() => [...document.images].every(i => i.naturalWidth > 0)"), "vignettes générées et affichées")
+    c.check(page.get_attribute("a.thumb >> nth=0", "href").endswith("09_00_00.webm"), "le lien de la vignette pointe la vidéo")
+
+    def videos():
+        return page.evaluate("""() => [...document.querySelectorAll('#viewer-svg video')].map(v => ({
+            src: v.getAttribute('src'), paused: v.paused, t: v.currentTime, muted: v.muted,
+            shown: v.closest('foreignObject').getAttribute('display') !== 'none' && v.closest('g.eye, g.ana').getAttribute('display') !== 'none'}))""")
+
+    page.locator("a.thumb").first.click()
+    page.wait_for_function("() => !document.querySelector('#viewer').hidden && !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    page.evaluate("() => { const s = document.getElementById('settings-mode'); s.value = '2d'; s.dispatchEvent(new Event('change')); }")
+    vs = videos()
+    c.check(vs[0]["shown"] and not vs[1]["shown"] and not vs[2]["shown"], "2D : une seule vidéo affichée (œil gauche)")
+    c.check(vs[0]["src"] and not vs[1]["src"], "2D : l'autre œil ne charge rien")
+    c.check(page.is_visible("#viewer-vplay") and page.is_visible("#viewer-seek") and page.is_visible("#viewer-time"), "contrôles vidéo visibles")
+    c.check(vs[0]["paused"] and "0:00" in page.inner_text("#viewer-time"), "la vidéo démarre en pause")
+    page.click("#viewer-vplay")
+    page.wait_for_function("() => document.querySelector('#viewer-svg video').currentTime > 0.4")
+    c.check(page.get_attribute("#viewer-vplay", "aria-label") == "Mettre la vidéo en pause", "bouton : pause proposée pendant la lecture")
+    page.click("#viewer-vplay")
+    t0 = videos()[0]["t"]
+    page.wait_for_timeout(400)
+    c.check(videos()[0]["paused"] and abs(videos()[0]["t"] - t0) < 0.05, "pause : l'image reste fixe")
+    page.evaluate("() => { const r = document.getElementById('viewer-seek'); r.value = 900; r.dispatchEvent(new Event('input')); }")
+    page.wait_for_function("() => document.querySelector('#viewer-svg video').currentTime > 1.5")
+    c.check("0:01" in page.inner_text("#viewer-time"), "barre de position : avance dans la vidéo")
+    page.focus("#viewer")
+    page.keyboard.press("Space")
+    page.wait_for_function("() => !document.querySelector('#viewer-svg video').paused")
+    c.check(True, "Espace : lecture")
+    page.keyboard.press("Space")
+    page.wait_for_function("() => document.querySelector('#viewer-svg video').paused")
+
+    page.keyboard.press("ArrowRight")  # vidéo 3D
+    page.wait_for_function("() => document.querySelector('#viewer-title').textContent.startsWith('Photo 2')")
+    page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    page.evaluate("() => { const s = document.getElementById('settings-mode'); s.value = 'sbs'; s.dispatchEvent(new Event('change')); }")
+    vs = videos()
+    c.check(vs[0]["shown"] and vs[1]["shown"] and not vs[2]["shown"] and vs[0]["src"] and vs[1]["src"], "SBS : deux vidéos, une par œil")
+    c.check(not vs[0]["muted"] and vs[1]["muted"], "SBS : le son vient d'un seul œil")
+    page.click("#viewer-vplay")
+    page.wait_for_function("() => document.querySelector('#viewer-svg video').currentTime > 0.8")
+    vs = videos()
+    c.check(not vs[0]["paused"] and not vs[1]["paused"] and abs(vs[0]["t"] - vs[1]["t"]) < 0.3, f"SBS : yeux synchronisés (écart {abs(vs[0]['t'] - vs[1]['t']):.2f} s)")
+    page.evaluate("() => { const s = document.getElementById('settings-mode'); s.value = 'ana-rc'; s.dispatchEvent(new Event('change')); }")
+    page.wait_for_function("() => document.querySelectorAll('#viewer-svg video')[2].getAttribute('src')")
+    vs = videos()
+    c.check(vs[2]["shown"] and not vs[0]["shown"] and not vs[1]["shown"], "anaglyphe : une seule couche vidéo filtrée")
+    page.wait_for_function("() => !document.querySelectorAll('#viewer-svg video')[2].paused")
+    page.wait_for_function("() => document.querySelectorAll('#viewer-svg video')[2].currentTime > 0.2")
+    c.check(videos()[2]["t"] > 0.2, "anaglyphe : la vidéo avance")
+    shot = page.screenshot()
+    from io import BytesIO
+    img = Image.open(BytesIO(shot)).convert("RGB")
+    px = [img.getpixel((x, y)) for x in range(200, 1100, 150) for y in range(120, 620, 100)]
+    c.check(any(r > 60 for r, g, b in px) and any(g > 60 and b > 60 for r, g, b in px), "anaglyphe : des pixels rouges et cyan sont affichés")
+    page.evaluate("() => { const s = document.getElementById('settings-mode'); s.value = 'tab'; s.dispatchEvent(new Event('change')); }")
+    page.wait_for_function("() => document.querySelectorAll('#viewer-svg video')[1].getAttribute('src')")
+    page.wait_for_function("() => Math.abs(document.querySelectorAll('#viewer-svg video')[0].currentTime - document.querySelectorAll('#viewer-svg video')[1].currentTime) < 0.4")
+    c.check(True, "changement de mode en cours de lecture : le second œil reprend au bon instant")
+    if args.axe and Path(args.axe).is_file():
+        page.evaluate(Path(args.axe).read_text())
+        res = page.evaluate("async () => (await axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa','best-practice']})).violations.map(v => v.id + ': ' + v.nodes.length)")
+        c.check(res == [], f"axe (visionneuse, vidéo) : {res}")
+    page.click("#viewer-close")
+
+    # diaporama : la fin de la vidéo fait avancer
+    page.locator("a.thumb").first.click()
+    page.wait_for_function("() => !document.querySelector('#viewer').hidden && !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    page.evaluate("() => { const s = document.getElementById('settings-mode'); s.value = '2d'; s.dispatchEvent(new Event('change')); }")
+    page.click("#viewer-play")
+    page.wait_for_function("() => document.querySelector('#viewer-svg video').currentTime > 0.3")
+    c.check(page.inner_text("#viewer-title").startswith("Photo 1"), "diaporama : la vidéo se lance seule et reste affichée")
+    page.wait_for_function("() => document.querySelector('#viewer-title').textContent.startsWith('Photo 2')", timeout=10000)
+    c.check(True, "diaporama : à la fin de la vidéo, passage à la suivante")
+    page.click("#viewer-close")
+
+    r = page.request.get(base + "2026/12/02/09_00_00.webm", headers={"Range": "bytes=0-99"})
+    c.check(r.status == 206 and r.headers.get("content-range", "").startswith("bytes 0-99/") and len(r.body()) == 100, "plage d'octets : 206 et 100 octets")
+    r = page.request.get(base + "2026/12/02/09_00_00.webm")
+    c.check(r.status == 200 and r.headers.get("accept-ranges") == "bytes" and r.headers.get("content-type") == "video/webm", "vidéo entière : 200, Accept-Ranges, type MIME")
+    ctx.close()
+    c.check(not errors, f"aucune erreur console/JS (vidéo) {errors[:3] if errors else ''}")
 
 
 if __name__ == "__main__":

@@ -9,13 +9,14 @@ namespace Stereo3DGallery;
  * rapport d'aspect (une vue « demi-largeur » est anamorphosée dans le fichier source).
  *
  * L'orientation EXIF (photos de téléphone prises en portrait) est appliquée avant tout.
+ * Pour une vidéo, la vignette est une image extraite par ffmpeg (si installé), sinon une image d'attente.
  *
  * Le nom du fichier de cache contient chemin, date de modification, taille et disposition :
  * modifier la photo invalide automatiquement sa vignette.
  */
 final class Thumbnailer
 {
-    private const VERSION = 'v2'; // v2 : orientation EXIF appliquée
+    private const VERSION = 'v3'; // v2 : orientation EXIF ; v3 : vidéos
 
     public function __construct(
         private string $cacheDir,
@@ -57,6 +58,54 @@ final class Thumbnailer
         if (!function_exists('imagecreatetruecolor')) {
             return null;
         }
+        if (Gallery::isVideoName($file)) {
+            $frame = $this->extractFrame($file);
+            if ($frame === null) {
+                return $this->placeholder($target);
+            }
+            $done = $this->build($frame, $layout, $target);
+            @unlink($frame);
+            return $done ?? $this->placeholder($target);
+        }
+        return $this->build($file, $layout, $target);
+    }
+
+    /** Dimensions d'une vignette d'attente (16/9), pour les vidéos sans image extraite. */
+    private function placeholder(string $target): ?string
+    {
+        [$tw, $th] = self::targetSize(StereoLayout::Mono, 1920, 1080, $this->maxWidth, $this->maxHeight);
+        $im = imagecreatetruecolor($tw, $th);
+        imagefill($im, 0, 0, (int) imagecolorallocate($im, 38, 42, 52));
+        $cx = intdiv($tw, 2);
+        $cy = intdiv($th, 2);
+        $r = (int) round($th * 0.18);
+        imagefilledpolygon($im, [$cx - intdiv($r, 2), $cy - $r, $cx - intdiv($r, 2), $cy + $r, $cx + $r, $cy], (int) imagecolorallocate($im, 230, 230, 230));
+        return $this->write($im, $target);
+    }
+
+    /** Image extraite d'une vidéo (fichier temporaire à supprimer), ou null sans ffmpeg ou en cas d'échec. */
+    private function extractFrame(string $video): ?string
+    {
+        $ffmpeg = Media::binary('ffmpeg');
+        if ($ffmpeg === null) {
+            return null;
+        }
+        $tmp = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 's3d-frame-' . bin2hex(random_bytes(6)) . '.jpg';
+        foreach (['1', '0'] as $seek) { // après 1 s (évite les noirs d'ouverture), sinon la première image
+            $ok = Media::run([
+                $ffmpeg, '-v', 'error', '-y', '-ss', $seek, '-i', $video, '-frames:v', '1',
+                '-vf', 'scale=1280:-2:force_original_aspect_ratio=decrease', '-q:v', '3', $tmp,
+            ], 40);
+            if ($ok !== null && is_file($tmp) && filesize($tmp) > 0) {
+                return $tmp;
+            }
+        }
+        @unlink($tmp);
+        return null;
+    }
+
+    private function build(string $file, StereoLayout $layout, string $target): ?string
+    {
         $info = @getimagesize($file);
         if ($info === false) {
             return null;
@@ -84,7 +133,12 @@ final class Thumbnailer
         imagefill($thumb, 0, 0, (int) imagecolorallocate($thumb, 255, 255, 255));
         imagecopyresampled($thumb, $source, 0, 0, $rect[0], $rect[1], $tw, $th, $rect[2], $rect[3]);
         imagedestroy($source);
+        return $this->write($thumb, $target);
+    }
 
+    /** @param \GdImage $thumb */
+    private function write(\GdImage $thumb, string $target): ?string
+    {
         $dir = dirname($target);
         if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
             imagedestroy($thumb);

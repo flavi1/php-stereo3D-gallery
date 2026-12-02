@@ -91,7 +91,7 @@ final class Slideshows
                 return null;
             }
             $clean = Gallery::cleanRelative($path);
-            if ($clean === null || $clean === '' || !Gallery::isImageName(basename($clean))) {
+            if ($clean === null || $clean === '' || !Gallery::isMediaName(basename($clean))) {
                 return null;
             }
             $photos[$clean] = true;
@@ -240,44 +240,10 @@ final class Slideshows
         return ['id' => $id];
     }
 
-    /**
-     * Fond sonore : si « <id>.m3u » existe à côté du diaporama, les fichiers son qu'il liste (chemins relatifs
-     * au fichier .m3u, situés dans la galerie) sont lus pendant le diaporama. Les lignes de commentaire,
-     * les adresses http(s), les chemins absolus ou hors de la galerie, et les fichiers inconnus sont ignorés.
-     *
-     * @return list<string> chemins relatifs à la racine de la galerie
-     */
-    public function music(string $id, Gallery $gallery): array
+    /** Fichier « <id>.m3u » du fond sonore, à côté du diaporama (même identifiant). */
+    public function playlistFile(string $id): string
     {
-        $file = $this->dir . DIRECTORY_SEPARATOR . $id . '.m3u';
-        if (!self::validId($id) || !is_file($file) || (int) filesize($file) > 200000) {
-            return [];
-        }
-        $raw = (string) @file_get_contents($file);
-        $raw = preg_replace('/^\xEF\xBB\xBF/', '', $raw) ?? '';
-        if (!mb_check_encoding($raw, 'UTF-8')) {
-            $raw = mb_convert_encoding($raw, 'UTF-8', 'ISO-8859-1');
-        }
-        $tracks = [];
-        foreach (preg_split('/\R/', $raw) ?: [] as $line) {
-            $line = trim($line);
-            if ($line === '' || $line[0] === '#' || preg_match('#^[a-z][a-z0-9+.-]*://#i', $line) || $line[0] === '/' || str_contains($line, '\\')) {
-                continue;
-            }
-            $abs = realpath($this->dir . DIRECTORY_SEPARATOR . $line);
-            $root = $gallery->root();
-            if ($abs === false || !str_starts_with($abs, $root . DIRECTORY_SEPARATOR)) {
-                continue;
-            }
-            $rel = str_replace(DIRECTORY_SEPARATOR, '/', substr($abs, strlen($root) + 1));
-            if ($gallery->audio($rel) !== null) {
-                $tracks[$rel] = true;
-            }
-            if (count($tracks) >= 200) {
-                break;
-            }
-        }
-        return array_map('strval', array_keys($tracks));
+        return $this->dir . DIRECTORY_SEPARATOR . $id . '.m3u';
     }
 
     public function delete(string $id): bool

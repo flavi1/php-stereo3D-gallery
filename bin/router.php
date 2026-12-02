@@ -11,6 +11,7 @@ $title = getenv('STEREO3D_TITLE') ?: 'Galerie stéréo 3D';
 $options = [
     'title' => $title,
     'editor' => getenv('STEREO3D_EDITOR') === '1', // toujours éditeur en local (voir bin/stereo3d-gallery)
+    'localMusic' => getenv('STEREO3D_EDITOR') === '1', // fichiers son de l'ordinateur (~/Musique…) : bouclage seulement
     'share' => false,                              // un serveur local n'est pas joignable : pas de lien à partager
 ];
 $slideshowDir = getenv('STEREO3D_SLIDESHOW_DIR');

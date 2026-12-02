@@ -20,7 +20,14 @@ final class Photo
         public readonly int $mtime,
         public readonly int $width,
         public readonly int $height,
+        public readonly string $kind = 'image',   // image | video
+        public readonly float $duration = 0.0,
     ) {
+    }
+
+    public function isVideo(): bool
+    {
+        return $this->kind === 'video';
     }
 
     /** Date lue dans « AAAA/MM/JJ/HH_MM_SS[_n].ext » (arborescence produite par dcim-import). */
@@ -54,7 +61,8 @@ final class Photo
     /** Texte alternatif : type de photo + titre. */
     public function alt(): string
     {
-        $kind = $this->layout->isStereo() ? 'Photo ' . $this->layout->label() : 'Photo 2D';
+        $noun = $this->isVideo() ? 'Vidéo' : 'Photo';
+        $kind = $this->layout->isStereo() ? $noun . ' ' . $this->layout->label() : $noun . ' 2D';
         $date = $this->takenAt();
         return $date !== null ? "$kind du $date" : "$kind : {$this->name}";
     }

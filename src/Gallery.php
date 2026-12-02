@@ -10,9 +10,11 @@ use InvalidArgumentException;
 final class Gallery
 {
     public const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+    public const VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'mkv'];
     public const AUDIO_EXTENSIONS = ['mp3', 'ogg', 'oga', 'opus', 'flac', 'wav', 'm4a', 'aac'];
 
     private string $root;
+    private ?Media $media = null;
 
     public function __construct(string $root)
     {
@@ -21,6 +23,12 @@ final class Gallery
             throw new InvalidArgumentException("Dossier introuvable : $root");
         }
         $this->root = rtrim($real, DIRECTORY_SEPARATOR);
+    }
+
+    /** Index des renseignements (dimensions, durée) : évite de rouvrir chaque fichier à chaque affichage. */
+    public function useMedia(Media $media): void
+    {
+        $this->media = $media;
     }
 
     public function root(): string
@@ -64,11 +72,11 @@ final class Gallery
         return $real !== false && is_dir($real) && $this->inside($real) ? $real : null;
     }
 
-    /** Chemin absolu d'une image (extension autorisée), ou null. */
+    /** Chemin absolu d'une photo ou d'une vidéo (extension autorisée), ou null. */
     public function file(string $relative): ?string
     {
         $rel = self::cleanRelative($relative);
-        if ($rel === null || $rel === '' || !self::isImageName(basename($rel))) {
+        if ($rel === null || $rel === '' || !self::isMediaName(basename($rel))) {
             return null;
         }
         $real = realpath($this->root . DIRECTORY_SEPARATOR . $rel);
@@ -89,6 +97,17 @@ final class Gallery
     public static function isImageName(string $name): bool
     {
         return in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), self::IMAGE_EXTENSIONS, true);
+    }
+
+    public static function isVideoName(string $name): bool
+    {
+        return in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), self::VIDEO_EXTENSIONS, true);
+    }
+
+    /** Photo ou vidéo. */
+    public static function isMediaName(string $name): bool
+    {
+        return self::isImageName($name) || self::isVideoName($name);
     }
 
     /**
@@ -119,7 +138,7 @@ final class Gallery
                 }
                 continue;
             }
-            if (!self::isImageName($name) || !is_file($full)) {
+            if (!self::isMediaName($name) || !is_file($full)) {
                 continue;
             }
             $photo = $this->makePhoto($full, $path);
@@ -134,7 +153,7 @@ final class Gallery
     public function photo(string $relative): ?Photo
     {
         $rel = self::cleanRelative($relative);
-        if ($rel === null || $rel === '' || !self::isImageName(basename($rel))) {
+        if ($rel === null || $rel === '' || !self::isMediaName(basename($rel))) {
             return null;
         }
         return $this->makePhoto($this->root . DIRECTORY_SEPARATOR . $rel, $rel);
@@ -143,15 +162,19 @@ final class Gallery
     private function makePhoto(string $full, string $path): ?Photo
     {
         $real = realpath($full);
-        $size = $real !== false && is_file($real) && $this->inside($real) ? @getimagesize($real) : false;
-        if ($size === false) {
+        if ($real === false || !is_file($real) || !$this->inside($real)) {
             return null;
         }
-        [$w, $h] = [(int) $size[0], (int) $size[1]];
-        if ($size[2] === IMAGETYPE_JPEG) { // dimensions affichées : orientation EXIF appliquée
-            [$w, $h] = Exif::orientedSize($w, $h, Exif::orientation($real));
+        $info = $this->media !== null ? $this->media->info($real) : Media::probe($real);
+        if ($info === null) {
+            return null;
         }
-        return new Photo(basename($path), $path, $real, StereoLayout::fromFilename(basename($path)), (int) filemtime($real), $w, $h);
+        $video = $info['kind'] === 'video';
+        [$w, $h] = $video && $info['w'] === 0 ? [1920, 1080] : [$info['w'], $info['h']]; // dimensions inconnues : 16/9
+        return new Photo(
+            basename($path), $path, $real, StereoLayout::fromFilename(basename($path)),
+            (int) filemtime($real), $w, $h, $info['kind'], $info['duration']
+        );
     }
 
     /**
@@ -179,7 +202,7 @@ final class Gallery
                     }
                     $count = 0;
                     foreach (@scandir($abs) ?: [] as $name) {
-                        if ($name !== '' && $name[0] !== '.' && self::isImageName($name) && is_file($abs . DIRECTORY_SEPARATOR . $name)) {
+                        if ($name !== '' && $name[0] !== '.' && self::isMediaName($name) && is_file($abs . DIRECTORY_SEPARATOR . $name)) {
                             $count++;
                         }
                     }

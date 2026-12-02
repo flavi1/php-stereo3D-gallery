@@ -2,7 +2,7 @@
 /**
  * Gabarit de la page. Variables : $t (textes), $title, $pageTitle, $rel, $mode (dir|range|show), $crumbs, $folders,
  * $photos, $sections, $notice, $from, $to, $days, $slideshow, $reopen, $slideshows, $isEditor, $share,
- * $editorAuth, $canWrite, $music, $modes, $data, $assetVersion ; helpers : $e (échapper), $q (chemin dans une URL), $fmt (remplacer {n}).
+ * $editorAuth, $canWrite, $music, $helpDir, $helpId, $helpRoot, $modes, $data, $assetVersion ; helpers : $e (échapper), $q (chemin dans une URL), $fmt (remplacer {n}).
  *
  * @var array<string, string> $t
  */
@@ -98,6 +98,7 @@ foreach ($modes as $displayMode) {
                                 <img src="<?= $e($photo['thumb']) ?>" width="<?= (int) $photo['tw'] ?>" height="<?= (int) $photo['th'] ?>"
                                      alt="<?= $e($photo['alt']) ?>" loading="lazy" decoding="async">
                                 <?php if ($photo['stereo']) : ?><span class="badge" aria-hidden="true"><?= $e($t['badge_3d']) ?></span><?php endif; ?>
+                                <?php if ($photo['kind'] === 'video') : ?><span class="badge badge--video" aria-hidden="true">▶<?= $photo['duration'] > 0 ? ' ' . intdiv($photo['duration'], 60) . ':' . sprintf('%02d', $photo['duration'] % 60) : '' ?></span><?php endif; ?>
                             </a>
                             <?php if ($isEditor) : ?>
                                 <label class="pick"><input type="checkbox" data-path="<?= $e($photo['path']) ?>">
@@ -163,10 +164,11 @@ foreach ($modes as $displayMode) {
             <div class="side__buttons">
                 <button type="button" id="ss-save" class="btn btn--primary"<?= $canWrite ? '' : ' disabled' ?>><?= $e($t['save_new']) ?></button>
                 <?php if ($slideshow !== null) : ?>
-                    <button type="button" id="ss-update" class="btn"<?= $canWrite ? '' : ' disabled' ?>><?= $e($fmt($t['save_update'], ['{title}' => $slideshow['title']])) ?></button>
+                    <button type="button" id="ss-update" class="btn" data-label="<?= $e($t['save_update']) ?>"<?= $canWrite ? '' : ' disabled' ?>><?= $e($fmt($t['save_update'], ['{title}' => $slideshow['title']])) ?></button>
                 <?php endif; ?>
             </div>
             <p id="ss-message" class="side__message" role="status"></p>
+            <p><button type="button" id="music-help-btn" class="btn" aria-haspopup="dialog"><?= $e($t['help_music_btn']) ?></button></p>
         </section>
 
         <section class="side__section" aria-labelledby="ssl-title">
@@ -176,6 +178,40 @@ foreach ($modes as $displayMode) {
     <?php endif; ?>
 </aside>
 </div>
+
+<?php if ($isEditor) : ?>
+<dialog id="music-help" class="panel panel--wide" aria-labelledby="music-help-title">
+    <h2 id="music-help-title"><?= $e($t['help_music_title']) ?></h2>
+    <p><?= $e($t['help_music_intro']) ?></p>
+    <p><?= $e($t['help_music_dir']) ?> <code><?= $e($helpDir) ?></code></p>
+    <?php if ($helpId !== '') : ?>
+        <p><?= $e($t['help_music_this']) ?> <code><?= $e($helpDir . '/' . $helpId . '.m3u') ?></code></p>
+    <?php endif; ?>
+    <p><?= $e($t['help_music_edit']) ?></p>
+    <h3><?= $e($t['help_music_paths_title']) ?></h3>
+    <ul>
+        <li><?= $e($t['help_music_rel']) ?></li>
+        <li><?= $e($t['help_music_site']) ?></li>
+        <li><?= $e($t['help_music_origins']) ?></li>
+        <li><?= $e($t['help_music_local']) ?></li>
+    </ul>
+    <p><?= $e($t['help_music_example']) ?></p>
+    <pre class="code">#EXTM3U
+../musique/premier.mp3
+/musique/second.ogg
+~/Musique/troisieme.flac</pre>
+    <p><?= $e($t['help_music_formats']) ?></p>
+    <h3><?= $e($t['help_music_default_title']) ?></h3>
+    <p><?= $e($t['help_music_default']) ?></p>
+    <pre class="code"><?= $e($helpRoot) ?>/AAAA/MM/JJ/.playlist.m3u
+<?= $e($helpRoot) ?>/AAAA/MM/.playlist.m3u
+<?= $e($helpRoot) ?>/AAAA/.playlist.m3u
+<?= $e($helpRoot) ?>/.playlist.m3u</pre>
+    <div class="panel__buttons panel__buttons--end">
+        <button type="button" id="music-help-close" class="btn"><?= $e($t['close']) ?></button>
+    </div>
+</dialog>
+<?php endif; ?>
 
 <?php if ($photos !== []) : ?>
 <div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-labelledby="viewer-title" aria-describedby="viewer-help" tabindex="-1" hidden>
@@ -205,6 +241,9 @@ foreach ($modes as $displayMode) {
             <button type="button" id="viewer-prev" class="btn btn--icon" aria-label="<?= $e($t['prev']) ?>"><span aria-hidden="true">‹</span></button>
             <button type="button" id="viewer-play" class="btn btn--icon" aria-label="<?= $e($t['play']) ?>" data-pause="<?= $e($t['pause']) ?>"><span aria-hidden="true" id="viewer-play-icon">▶</span></button>
             <button type="button" id="viewer-next" class="btn btn--icon" aria-label="<?= $e($t['next']) ?>"><span aria-hidden="true">›</span></button>
+            <button type="button" id="viewer-vplay" class="btn btn--icon" hidden aria-label="<?= $e($t['js.video_play']) ?>" data-play="<?= $e($t['js.video_play']) ?>" data-pause="<?= $e($t['js.video_pause']) ?>"><span aria-hidden="true" id="viewer-vplay-icon">▶</span></button>
+            <input type="range" id="viewer-seek" class="viewer__seek" min="0" max="1000" value="0" hidden aria-label="<?= $e($t['js.video_seek']) ?>">
+            <span id="viewer-time" class="viewer__time" hidden></span>
             <span class="viewer__speed">
                 <button type="button" id="viewer-slower" class="btn btn--icon" aria-label="<?= $e($t['speed_down']) ?>"><span aria-hidden="true">−</span></button>
                 <span id="viewer-interval" class="viewer__interval"></span>

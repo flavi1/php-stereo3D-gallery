@@ -63,8 +63,12 @@ final class App
         }
         $passthrough = $options['passthrough'] ?? (PHP_SAPI === 'cli-server');
         if ($passthrough) {
-            if (self::isStaticImageRequest($gallery, $server)) {
+            $static = self::staticRequest($gallery, $server);
+            if ($static === 'image') {
                 return null;
+            }
+            if (is_array($static)) { // vidéo ou son : le serveur interne de PHP ne gère pas les requêtes par plages
+                return self::ranged($static[0], $static[1], $server);
             }
             // Avec « php -S » et un routeur, toute autre URL que la page elle-même est inconnue.
             $path = parse_url((string) ($server['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
@@ -78,6 +82,9 @@ final class App
         if (isset($get['asset'])) {
             return self::asset((string) $get['asset'], $server);
         }
+        if (isset($get['music'])) {
+            return self::localMusic($gallery, $get, $server, $options);
+        }
         if (isset($get['thumb'])) {
             return self::thumbnail($gallery, (string) $get['thumb'], $get, $server, $options);
         }
@@ -89,11 +96,47 @@ final class App
 
     // ------------------------------------------------------------------ routes
 
-    private static function isStaticImageRequest(Gallery $gallery, array $server): bool
+    /**
+     * Requête directe d'un fichier de la galerie : « image » (le serveur interne peut l'envoyer seul),
+     * [chemin, type] pour une vidéo ou un son (à servir par plages d'octets), ou null.
+     *
+     * @return 'image'|array{0: string, 1: string}|null
+     */
+    private static function staticRequest(Gallery $gallery, array $server): string|array|null
     {
         $path = parse_url((string) ($server['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
         $rel = Gallery::cleanRelative(ltrim(rawurldecode(is_string($path) ? $path : '/'), '/'));
-        return $rel !== null && $rel !== '' && ($gallery->file($rel) !== null || $gallery->audio($rel) !== null);
+        if ($rel === null || $rel === '') {
+            return null;
+        }
+        $file = $gallery->file($rel);
+        if ($file !== null) {
+            return Gallery::isVideoName($file) ? [$file, self::mimeOf($file)] : 'image';
+        }
+        $audio = $gallery->audio($rel);
+        return $audio !== null ? [$audio, Music::mime($audio)] : null;
+    }
+
+    /** Fichier envoyé en entier (200) ou par plage (206, 416) selon l'en-tête Range. */
+    private static function ranged(string $file, string $type, array $server): Response
+    {
+        $size = (int) filesize($file);
+        $headers = ['Content-Type' => $type, 'Accept-Ranges' => 'bytes', 'Cache-Control' => 'private, max-age=3600'] + self::securityHeaders();
+        $range = (string) ($server['HTTP_RANGE'] ?? '');
+        if (preg_match('/^bytes=(\d*)-(\d*)$/', $range, $m) === 1 && ($m[1] !== '' || $m[2] !== '')) {
+            if ($m[1] === '') {
+                $start = max(0, $size - (int) $m[2]);
+                $end = $size - 1;
+            } else {
+                $start = (int) $m[1];
+                $end = $m[2] === '' ? $size - 1 : min((int) $m[2], $size - 1);
+            }
+            if ($size === 0 || $start >= $size || $start > $end) {
+                return new Response(416, ['Content-Range' => "bytes */$size"] + $headers);
+            }
+            return new Response(206, ['Content-Range' => "bytes $start-$end/$size"] + $headers, null, $file, $start, $end - $start + 1);
+        }
+        return new Response(200, $headers, null, $file);
     }
 
     private static function asset(string $name, array $server): Response
@@ -124,6 +167,9 @@ final class App
             (int) ($options['thumbHeight'] ?? 360)
         );
         $path = $thumbs->ensure($file, $layout);
+        if ($path === null && Gallery::isVideoName($file)) {
+            return self::text(404, 'Vignette indisponible.');
+        }
         // Sans GD, on retombe sur l'image d'origine (lente, mais la galerie reste utilisable).
         $served = $path ?? $file;
         $mime = $path !== null ? 'image/jpeg' : (self::mimeOf($file));
@@ -140,6 +186,19 @@ final class App
      *
      * @param array<string, mixed> $get
      */
+    /** Morceau d'un fichier local hors galerie (mode local seulement), désigné par une adresse signée. */
+    private static function localMusic(Gallery $gallery, array $get, array $server, array $options): Response
+    {
+        if (empty($options['localMusic'])) {
+            return self::text(404, 'Ressource introuvable.');
+        }
+        $path = Music::verify((string) $get['music'], (string) ($get['sig'] ?? ''), self::cacheDir($gallery->root(), $options));
+        if ($path === null) {
+            return self::text(404, 'Ressource introuvable.');
+        }
+        return self::ranged($path, Music::mime($path), $server);
+    }
+
     private static function page(Gallery $gallery, array $get, array $server, array $options): Response
     {
         $skip = [];
@@ -147,6 +206,7 @@ final class App
         if ($cacheReal !== false) {
             $skip[] = $cacheReal;
         }
+        $gallery->useMedia(new Media(self::cacheDir($gallery->root(), $options)));
         $t = Messages::fr();
         $isEditor = self::isEditor($options);
         $share = (bool) ($options['share'] ?? true);
@@ -187,9 +247,7 @@ final class App
                 'id' => $id, 'title' => $saved['title'], 'interval' => $saved['interval'],
                 'from' => $saved['from'], 'to' => $saved['to'], 'excluded' => $saved['excluded'], 'count' => count($list),
             ];
-            foreach ($store->music($id, $gallery) as $track) {
-                $music[] = self::basePath($server) . implode('/', array_map('rawurlencode', explode('/', $track)));
-            }
+            $music = Music::tracks($store->playlistFile($id), $gallery, $server, $options, self::cacheDir($gallery->root(), $options));
             $crumbLabel = $saved['title'];
             if ($saved['from'] !== null || $saved['to'] !== null) {
                 $reopen = '?' . self::rangeQuery($saved['from'] ?? '', $saved['to'] ?? '', $gallery, $saved['excluded'], $skip);
@@ -248,6 +306,12 @@ final class App
             $sections[] = ['heading' => null, 'date' => null, 'photos' => $list];
         }
 
+        if ($mode !== 'show') { // vues non enregistrées : .playlist.m3u du jour, du mois, de l'année ou de la racine
+            $playlist = Music::defaultPlaylist($gallery, $from !== '' && Slideshows::validDate($from) ? $from : ($to !== '' && Slideshows::validDate($to) ? $to : null), $rel);
+            if ($playlist !== null) {
+                $music = Music::tracks($playlist, $gallery, $server, $options, self::cacheDir($gallery->root(), $options));
+            }
+        }
         $base = self::basePath($server);
         $maxW = (int) ($options['thumbWidth'] ?? 480);
         $maxH = (int) ($options['thumbHeight'] ?? 360);
@@ -265,6 +329,10 @@ final class App
                 'th' => $th,
                 'layout' => $photo->layout->value,
                 'stereo' => $photo->layout->isStereo(),
+                'kind' => $photo->kind,
+                'duration' => (int) round($photo->duration),
+                'w' => $photo->width,
+                'h' => $photo->height,
                 'title' => $photo->title(),
                 'alt' => $photo->alt(),
             ];
@@ -319,6 +387,9 @@ final class App
             'slideshow' => $slideshow,
             'reopen' => $reopen,
             'music' => $music,
+            'helpDir' => $isEditor ? $store->dir() : '',
+            'helpId' => $slideshow['id'] ?? '',
+            'helpRoot' => $isEditor ? $gallery->root() : '',
             'slideshows' => $slideshows,
             'isEditor' => $isEditor,
             'share' => $share,
@@ -338,7 +409,7 @@ final class App
         ];
         return new Response(
             200,
-            ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-cache'] + self::securityHeaders(true),
+            ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-cache'] + self::securityHeaders(true, Music::origins($options)),
             self::render('page', $view)
         );
     }
@@ -511,6 +582,12 @@ final class App
     }
 
     /** URL du dossier qui contient le script, pour construire l'adresse des images d'origine. */
+    /** @param array<string, mixed> $server */
+    public static function basePathOf(array $server): string
+    {
+        return self::basePath($server);
+    }
+
     private static function basePath(array $server): string
     {
         $path = parse_url((string) ($server['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
@@ -554,6 +631,10 @@ final class App
             'png' => 'image/png',
             'gif' => 'image/gif',
             'webp' => 'image/webp',
+            'mp4', 'm4v' => 'video/mp4',
+            'mov' => 'video/quicktime',
+            'webm' => 'video/webm',
+            'mkv' => 'video/x-matroska',
             default => 'image/jpeg',
         };
     }
@@ -575,7 +656,7 @@ final class App
     }
 
     /** @return array<string, string> */
-    private static function securityHeaders(bool $html = false): array
+    private static function securityHeaders(bool $html = false, array $mediaOrigins = []): array
     {
         // Pages HTML : formulaires (période, connexion) et requêtes d'enregistrement vers le même site seulement.
         return [
@@ -583,7 +664,7 @@ final class App
             'Referrer-Policy' => 'same-origin',
             'Content-Security-Policy' => "default-src 'none'; img-src 'self'; script-src 'self'; "
                 . "style-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
-                . ($html ? "form-action 'self'; connect-src 'self'; media-src 'self'" : "form-action 'none'"),
+                . ($html ? "form-action 'self'; connect-src 'self'; media-src 'self'" . ($mediaOrigins === [] ? '' : ' ' . implode(' ', $mediaOrigins)) : "form-action 'none'"),
         ];
     }
 
