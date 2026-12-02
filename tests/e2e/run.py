@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import wave
 import time
 from pathlib import Path
 
@@ -621,13 +622,13 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     page.fill("#ss-title", "Mon test")
     page.click("#ss-save")
     page.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('Aucune photo')")
-    c.check(not (gallery / "mon-test.s3d.json").exists(), "enregistrer sans sélection : message, aucun fichier")
+    c.check(not (gallery / "mon-test.diaporama.json").exists(), "enregistrer sans sélection : message, aucun fichier")
     page.click("#sel-all")
     page.locator(".pick input").first.uncheck()
     page.select_option("#ss-speed", "8")
     page.click("#ss-save")
     page.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('enregistré')")
-    saved = read_json(gallery / "mon-test.s3d.json")
+    saved = read_json(gallery / "mon-test.diaporama.json")
     c.check(saved["title"] == "Mon test" and saved["interval"] == 8 and len(saved["photos"]) == 4, "fichier JSON à la racine : titre, vitesse, 4 photos")
     c.check(saved["from"] == "2026-11-29" and saved["to"] == "2026-12-01" and saved["excluded"] == [], "période enregistrée")
     c.check(saved["photos"] == sorted(saved["photos"]) and all(not p.startswith("/") for p in saved["photos"]), "chemins relatifs, ordre chronologique")
@@ -655,12 +656,12 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     page.locator(".pick input").nth(0).uncheck()
     page.click("#ss-update")
     page.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('mis à jour')")
-    updated = read_json(gallery / "mon-test.s3d.json")
+    updated = read_json(gallery / "mon-test.diaporama.json")
     c.check(len(updated["photos"]) == 3 and updated["created"] == saved["created"] and updated["title"] == "Mon test", "mise à jour : 3 photos, création conservée")
     page.fill("#ss-title", "Autre titre")
     page.click("#ss-save")
     page.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('enregistré')")
-    c.check((gallery / "autre-titre.s3d.json").is_file() and (gallery / "mon-test.s3d.json").is_file(), "nouveau titre : nouveau fichier")
+    c.check((gallery / "autre-titre.diaporama.json").is_file() and (gallery / "mon-test.diaporama.json").is_file(), "nouveau titre : nouveau fichier")
     axe("page diaporama, éditeur")
     # un chemin de période avec dates exclues
     page.goto(f"{base}?from=2026-11-29&to=2026-12-01&sel=1&days%5B%5D=2026-11-29&days%5B%5D=2026-12-01")
@@ -668,7 +669,7 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     page.fill("#ss-title", "Sans le 30")
     page.click("#ss-save")
     page.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('enregistré')")
-    c.check(read_json(gallery / "sans-le-30.s3d.json")["excluded"] == ["2026-11-30"], "dates décochées enregistrées")
+    c.check(read_json(gallery / "sans-le-30.diaporama.json")["excluded"] == ["2026-11-30"], "dates décochées enregistrées")
     page.goto(f"{base}?show=sans-le-30")
     href = page.get_attribute("a:has-text('Rouvrir la période')", "href")
     c.check("sel=1" in href and "2026-11-30" not in href, "rouvrir la période garde les dates décochées")
@@ -680,20 +681,27 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
         page.wait_for_function(f"() => !document.querySelector('#ss-list').textContent.includes('{label}') || location.search === ''")
         if "show=" in page.url:
             page.goto(base)
-    c.check(not list(gallery.glob("*.s3d.json")), "suppression en deux temps : fichiers supprimés")
+    c.check(not list(gallery.glob("*.diaporama.json")), "suppression en deux temps : fichiers supprimés")
     r = page.request.post(f"{base}?api=save", data="{}", headers={"Content-Type": "text/plain"})
     c.check(r.status == 400, "requête d'écriture sans en-têtes attendus refusée")
     ctx.close()
 
     print("En ligne (index.php) : visiteur, connexion, partage")
     web = tmp / "web"
-    shutil.copytree(gallery, web, ignore=shutil.ignore_patterns("*.s3d.json"))
+    shutil.copytree(gallery, web, ignore=shutil.ignore_patterns("*.diaporama.json"))
     shutil.copy(ROOT / "dist/index.php", web / "index.php")
-    (web / "demo.s3d.json").write_text(json.dumps({
+    (web / "demo.diaporama.json").write_text(json.dumps({
         "format": "stereo3d-gallery-slideshow", "version": 1, "title": "Démo", "created": "2026-12-01T10:00:00+01:00",
         "from": None, "to": None, "excluded": [], "interval": 3,
         "photos": ["2026/11/30/11_41_52.3D.HSBS.png", "2026/11/30/11_42_00.jpg"],
     }), encoding="utf-8")
+    (web / "musique").mkdir()
+    with wave.open(str(web / "musique/silence.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\0\0" * 8000)
+    (web / "demo.m3u").write_text("#EXTM3U\nmusique/silence.wav\n", encoding="utf-8")
     port = free_port()
     web_env = dict(env, STEREO3D_GALLERY_LIB=str(ROOT), STEREO3D_EDITOR_HASH=subprocess.check_output(
         ["php", "-r", "echo password_hash('motdepasse', PASSWORD_DEFAULT);"], text=True))
@@ -722,11 +730,23 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
         v.wait_for_function("() => !document.querySelector('#viewer').hidden")
         c.check(v.locator("#viewer-share").count() == 1 and v.locator("#viewer-download").count() == 1, "visionneuse : télécharger et partager")
         c.check("3 s" in v.inner_text("#viewer-interval"), "visiteur : vitesse du diaporama")
+        c.check(v.locator("#viewer-music").count() == 1 and v.get_attribute("#viewer-music", "aria-pressed") == "true", "demo.m3u détecté : bouton musique actif")
+        c.check(v.request.get(f"{wbase}musique/silence.wav").status == 200, "le fichier son est servi")
+        try:
+            v.wait_for_function("() => performance.getEntriesByType('resource').some(r => r.name.endsWith('musique/silence.wav'))", timeout=5000)
+            loaded = True
+        except Exception:
+            loaded = False
+        c.check(loaded, "le diaporama lancé charge le morceau du .m3u")
+        v.click("#viewer-music")
+        c.check(v.get_attribute("#viewer-music", "aria-pressed") == "false" and v.inner_text("#viewer-music") == "Activer la musique", "mute : bouton basculé")
+        v.click("#viewer-music")
+        c.check(v.get_attribute("#viewer-music", "aria-pressed") == "true" and v.inner_text("#viewer-music") == "Couper la musique", "unmute : bouton rebasculé")
         r = v.request.post(f"{wbase}?api=save", data=json.dumps({"title": "x", "photos": ["2026/11/30/11_42_00.jpg"]}),
                            headers={"Content-Type": "application/json", "X-Stereo3D": "1"})
-        c.check(r.status == 403 and not (web / "x.s3d.json").exists(), "visiteur : écriture refusée (403)")
+        c.check(r.status == 403 and not (web / "x.diaporama.json").exists(), "visiteur : écriture refusée (403)")
         r = v.request.post(f"{wbase}?api=delete", data=json.dumps({"id": "demo"}), headers={"Content-Type": "application/json", "X-Stereo3D": "1"})
-        c.check(r.status == 403 and (web / "demo.s3d.json").is_file(), "visiteur : suppression refusée (403)")
+        c.check(r.status == 403 and (web / "demo.diaporama.json").is_file(), "visiteur : suppression refusée (403)")
         visitor.close()
 
         admin = browser.new_context(viewport=VIEW, permissions=["clipboard-read", "clipboard-write"])
@@ -750,7 +770,7 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
         a.fill("#ss-title", "En ligne")
         a.click("#ss-save")
         a.wait_for_function("() => document.querySelector('#ss-message').textContent.includes('enregistré')")
-        c.check((web / "en-ligne.s3d.json").is_file(), "éditeur connecté : diaporama écrit à côté de index.php")
+        c.check((web / "en-ligne.diaporama.json").is_file(), "éditeur connecté : diaporama écrit à côté de index.php")
         a.goto(f"{wbase}?show=en-ligne")
         c.check(a.locator("#ss-list button:has-text('Copier le lien')").count() == 2, "éditeur en ligne : copier le lien proposé")
         a.locator("#ss-list li", has_text="En ligne").get_by_role("button", name="Copier le lien").click()
@@ -767,7 +787,7 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
         a.wait_for_selector("a[href='?login']")
         c.check(a.locator(".badge-editor").count() == 0, "déconnexion : retour en visiteur")
         r = a.request.post(f"{wbase}?api=delete", data=json.dumps({"id": "en-ligne"}), headers={"Content-Type": "application/json", "X-Stereo3D": "1"})
-        c.check(r.status == 403 and (web / "en-ligne.s3d.json").is_file(), "après déconnexion : suppression refusée")
+        c.check(r.status == 403 and (web / "en-ligne.diaporama.json").is_file(), "après déconnexion : suppression refusée")
         admin.close()
     finally:
         server.terminate()

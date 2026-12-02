@@ -10,7 +10,7 @@ declare(strict_types=1);
  *                                                 [--slideshow-dir=DOSSIER]
  *
  * En local (adresse de bouclage), vous êtes toujours éditeur : vous créez, modifiez et supprimez des
- * diaporamas (fichiers « *.s3d.json » à la racine du dossier de photos, ou dans --slideshow-dir). Si vous
+ * diaporamas (fichiers « *.diaporama.json » à la racine du dossier de photos, ou dans --slideshow-dir). Si vous
  * exposez le serveur sur le réseau (--host=0.0.0.0), il devient en lecture seule : pour éditer à distance,
  * utilisez index.php avec une connexion. Le partage par lien n'est pas proposé en local.
  */

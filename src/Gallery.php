@@ -10,6 +10,7 @@ use InvalidArgumentException;
 final class Gallery
 {
     public const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+    public const AUDIO_EXTENSIONS = ['mp3', 'ogg', 'oga', 'opus', 'flac', 'wav', 'm4a', 'aac'];
 
     private string $root;
 
@@ -68,6 +69,17 @@ final class Gallery
     {
         $rel = self::cleanRelative($relative);
         if ($rel === null || $rel === '' || !self::isImageName(basename($rel))) {
+            return null;
+        }
+        $real = realpath($this->root . DIRECTORY_SEPARATOR . $rel);
+        return $real !== false && is_file($real) && $this->inside($real) ? $real : null;
+    }
+
+    /** Chemin absolu d'un fichier son (extension autorisée) de la galerie, ou null. */
+    public function audio(string $relative): ?string
+    {
+        $rel = self::cleanRelative($relative);
+        if ($rel === null || $rel === '' || !in_array(strtolower(pathinfo($rel, PATHINFO_EXTENSION)), self::AUDIO_EXTENSIONS, true)) {
             return null;
         }
         $real = realpath($this->root . DIRECTORY_SEPARATOR . $rel);

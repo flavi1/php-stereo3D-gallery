@@ -54,7 +54,7 @@ Le calcul est exact : la photo entière est dessinée une fois, un seul filtre S
 
 - **Dossier ou période.** `?dir=2026/11/30` affiche un dossier ; `?from=2026-11-01&to=2026-11-30` affiche toutes les photos de l'arborescence `AAAA/MM/JJ/` (celle de dcim-import) entre deux dates incluses, groupées par jour. Une seule borne suffit (« depuis », « jusqu'à »). Le panneau latéral permet de saisir la période puis de décocher des dates ; la page se recharge avec ces dates exclues. Plafond : 5000 photos (option `maxRangePhotos`).
 - **Sélection.** Chaque vignette porte une case à cocher (éditeur seulement) ; « Tout sélectionner » / « Tout désélectionner » agissent sur la page. La sélection est gardée par le navigateur (`sessionStorage`) : on peut la construire en changeant de dossier ou de période.
-- **Enregistrer.** Titre, vitesse, puis « Enregistrer » crée `<titre>.s3d.json` ; « Mettre à jour » réécrit le diaporama chargé. Le fichier est écrit à côté de `index.php` (ou à la racine visée par l'utilitaire en ligne de commande), ou dans `slideshowDir`. Format :
+- **Enregistrer.** Titre, vitesse, puis « Enregistrer » crée `<titre>.diaporama.json` ; « Mettre à jour » réécrit le diaporama chargé. Le fichier est écrit à côté de `index.php` (ou à la racine visée par l'utilitaire en ligne de commande), ou dans `slideshowDir`. Format :
 
   ```json
   {"format": "stereo3d-gallery-slideshow", "version": 1, "title": "Vacances", "created": "2026-12-02T10:41:00+01:00",
@@ -64,6 +64,7 @@ Le calcul est exact : la photo entière est dessinée une fois, un seul filtre S
 
   Ni mode d'affichage ni format stéréo : la personne qui lit choisit 2D, 3D ou anaglyphe, et le format de chaque photo est détecté à partir de son nom. Les chemins sont relatifs, sans `..` ni segment caché ; les photos disparues sont ignorées à la lecture.
 - **Charger.** `?show=<identifiant>` ouvre le diaporama ; pour l'éditeur, il devient la sélection (on peut le retoucher puis le mettre à jour). « Lancer le diaporama » démarre la lecture à la vitesse enregistrée. « Rouvrir la période » retrouve la période et les dates décochées.
+- **Fond sonore.** Si un fichier `<titre>.m3u` (même identifiant que le diaporama) se trouve à côté de `<titre>.diaporama.json`, ses morceaux sont lus en boucle pendant le diaporama ; un bouton « Couper la musique / Activer la musique » (mémorisé par le navigateur) suffit à le commander. Seuls les chemins **relatifs au fichier `.m3u`**, vers des fichiers son (`mp3`, `ogg`, `opus`, `flac`, `wav`, `m4a`, `aac`…) situés **dans la galerie**, sont retenus ; adresses http(s), chemins absolus et commentaires sont ignorés.
 - **Télécharger** la photo affichée : bouton dans les contrôles de la visionneuse (fichier d'origine, nommé `AAAA-MM-JJ_HH_MM_SS….ext`).
 
 ### Éditeur et visiteur

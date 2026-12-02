@@ -15,7 +15,7 @@ use Throwable;
  * servir lui-même les images d'origine ; vrai par défaut avec « php -S »), et pour les diaporamas :
  *   - editor : true, false, une fonction (« l'utilisateur est-il éditeur ? ») ou un objet Editor
  *     (connexion par mot de passe). Seul l'éditeur crée, modifie ou supprime des diaporamas ;
- *   - slideshowDir : dossier des fichiers « *.s3d.json » (par défaut la racine de la galerie) ;
+ *   - slideshowDir : dossier des fichiers « *.diaporama.json » (par défaut la racine de la galerie) ;
  *   - share : proposer le partage d'un diaporama par son lien (vrai par défaut ; faux en local) ;
  *   - maxRangePhotos : plafond du nombre de photos d'une période (5000 par défaut).
  */
@@ -93,7 +93,7 @@ final class App
     {
         $path = parse_url((string) ($server['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
         $rel = Gallery::cleanRelative(ltrim(rawurldecode(is_string($path) ? $path : '/'), '/'));
-        return $rel !== null && $rel !== '' && $gallery->file($rel) !== null;
+        return $rel !== null && $rel !== '' && ($gallery->file($rel) !== null || $gallery->audio($rel) !== null);
     }
 
     private static function asset(string $name, array $server): Response
@@ -163,6 +163,7 @@ final class App
         $mode = 'dir';
         $crumbLabel = null;
         $reopen = null;
+        $music = [];
         $from = $strings('from');
         $to = $strings('to');
 
@@ -186,6 +187,9 @@ final class App
                 'id' => $id, 'title' => $saved['title'], 'interval' => $saved['interval'],
                 'from' => $saved['from'], 'to' => $saved['to'], 'excluded' => $saved['excluded'], 'count' => count($list),
             ];
+            foreach ($store->music($id, $gallery) as $track) {
+                $music[] = self::basePath($server) . implode('/', array_map('rawurlencode', explode('/', $track)));
+            }
             $crumbLabel = $saved['title'];
             if ($saved['from'] !== null || $saved['to'] !== null) {
                 $reopen = '?' . self::rangeQuery($saved['from'] ?? '', $saved['to'] ?? '', $gallery, $saved['excluded'], $skip);
@@ -314,6 +318,7 @@ final class App
             'days' => $days,
             'slideshow' => $slideshow,
             'reopen' => $reopen,
+            'music' => $music,
             'slideshows' => $slideshows,
             'isEditor' => $isEditor,
             'share' => $share,
@@ -323,7 +328,7 @@ final class App
             'data' => [
                 'photos' => $photos, 'i18n' => $js, 'modeLabels' => $modeLabels,
                 'editor' => $isEditor, 'share' => $share, 'canWrite' => $isEditor && $store->writable(),
-                'slideshow' => $slideshow, 'slideshows' => $slideshows, 'mode' => $mode,
+                'slideshow' => $slideshow, 'slideshows' => $slideshows, 'mode' => $mode, 'music' => $music,
                 'range' => $mode === 'range' ? ['from' => $from, 'to' => $to, 'excluded' => array_values(array_map(
                     static fn (array $d): string => $d['date'],
                     array_filter($days, static fn (array $d): bool => !$d['included'])
@@ -578,7 +583,7 @@ final class App
             'Referrer-Policy' => 'same-origin',
             'Content-Security-Policy' => "default-src 'none'; img-src 'self'; script-src 'self'; "
                 . "style-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
-                . ($html ? "form-action 'self'; connect-src 'self'" : "form-action 'none'"),
+                . ($html ? "form-action 'self'; connect-src 'self'; media-src 'self'" : "form-action 'none'"),
         ];
     }
 

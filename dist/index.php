@@ -7,7 +7,7 @@ declare(strict_types=1);
  *
  *   cp dist/index.php /chemin/vers/mes/photos/index.php
  *
- * Diaporamas : les fichiers « *.s3d.json » sont rangés à côté de ce fichier (option « slideshowDir »). Les
+ * Diaporamas : les fichiers « *.diaporama.json » sont rangés à côté de ce fichier (option « slideshowDir »). Les
  * visiteurs les ouvrent par leur lien ; seul l'éditeur en crée, en modifie ou en supprime. Pour activer la
  * connexion éditeur, générez un mot de passe haché et collez-le dans $editorHash ci-dessous :
  *

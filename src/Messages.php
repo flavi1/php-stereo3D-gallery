@@ -24,6 +24,10 @@ final class Messages
             'badge_3d' => '3D',
 
             'js.download' => 'Télécharger',
+            'js.music_on' => 'Musique activée',
+            'js.music_off' => 'Musique coupée',
+            'js.music_label_on' => 'Couper la musique',
+            'js.music_label_off' => 'Activer la musique',
             'js.share' => 'Partager',
             'download' => 'Télécharger',
             'share' => 'Partager',

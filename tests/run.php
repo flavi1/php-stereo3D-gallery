@@ -278,7 +278,7 @@ $loaded = $store->load('fin-de-novembre');
 same('Fin de novembre', $loaded['title'] ?? null, 'titre nettoyé');
 same(['2026/11/30/10_00_00.jpg', '2026/11/30/11_00_00.3D.HSBS.jpg'], $loaded['photos'] ?? null, 'photos : doublons et fichiers absents écartés');
 same([8, '2026-11-29', '2026-11-30', ['2026-11-29']], [$loaded['interval'], $loaded['from'], $loaded['to'], $loaded['excluded']], 'vitesse, période et dates décochées conservées');
-$raw = json_decode((string) file_get_contents("$sg/fin-de-novembre.s3d.json"), true);
+$raw = json_decode((string) file_get_contents("$sg/fin-de-novembre.diaporama.json"), true);
 check(!array_key_exists('layout', $raw) && !array_key_exists('mode', $raw), 'aucun mode 3D n’est stocké');
 $again = $store->save($good, $sgal);
 same('fin-de-novembre-2', $again['id'] ?? null, 'même titre : nom rendu unique');
@@ -295,8 +295,8 @@ same(['error' => 'invalid'], $store->save(['from' => '2026-13-40'] + $good, $sga
 same(['error' => 'invalid'], $store->save(['title' => '   '] + $good, $sgal), 'titre vide refusé');
 same(5, Slideshows::normalize(['interval' => 7] + $good)['interval'], 'vitesse inconnue : valeur par défaut');
 same(2, count($store->all()), 'liste : deux diaporamas');
-file_put_contents("$sg/mauvais.s3d.json", '{"format":"autre"}');
-file_put_contents("$sg/cassé.s3d.json", '{');
+file_put_contents("$sg/mauvais.diaporama.json", '{"format":"autre"}');
+file_put_contents("$sg/cassé.diaporama.json", '{');
 same(2, count($store->all()), 'liste : fichiers invalides ignorés');
 check($store->delete('fin-de-novembre-2') && !$store->delete('fin-de-novembre-2') && !$store->delete('../etc'), 'suppression');
 
@@ -364,7 +364,7 @@ same(403, App::respond(['api' => 'delete'], $post, $sg, $o, '{"id":"fin-de-novem
 $r = App::respond(['api' => 'save'], $post, $sg, $oe, $payload);
 same(200, $r->status, 'éditeur : enregistrement 200');
 same('via-api', json_decode((string) $r->body, true)['id'] ?? null, 'identifiant renvoyé');
-check(is_file("$sg/via-api.s3d.json"), 'fichier créé à la racine');
+check(is_file("$sg/via-api.diaporama.json"), 'fichier créé à la racine');
 same(400, App::respond(['api' => 'save'], ['CONTENT_TYPE' => 'text/plain'] + $post, $sg, $oe, $payload)->status, 'type de contenu non JSON refusé');
 same(400, App::respond(['api' => 'save'], array_diff_key($post, ['HTTP_X_STEREO3D' => 1]), $sg, $oe, $payload)->status, 'sans en-tête X-Stereo3D refusé');
 same(400, App::respond(['api' => 'save'], $post + ['HTTP_ORIGIN' => 'https://pirate.test'], $sg, $oe, $payload)->status, 'origine étrangère refusée');
@@ -374,7 +374,7 @@ same(422, App::respond(['api' => 'save'], $post, $sg, $oe, json_encode(['title' 
 same(400, App::respond(['api' => 'save'], $post, $sg, $oe, json_encode(['id' => '../x', 'title' => 'x', 'photos' => ['2026/12/01/08_00_00.jpg']]))->status, 'identifiant hostile : 400');
 same(404, App::respond(['api' => 'delete'], $post, $sg, $oe, '{"id":"inconnu"}')->status, 'suppression d’un inconnu : 404');
 $r = App::respond(['api' => 'delete'], $post, $sg, $oe, '{"id":"via-api"}');
-check($r->status === 200 && !is_file("$sg/via-api.s3d.json"), 'suppression');
+check($r->status === 200 && !is_file("$sg/via-api.diaporama.json"), 'suppression');
 same(404, App::respond(['api' => 'autre'], $post, $sg, $oe, '{}')->status, 'action inconnue : 404');
 same(404, App::respond(['login' => ''], $post, $sg, $oe, 'password=x')->status, 'connexion absente sans objet Editor');
 $ro = tempDir();
@@ -388,7 +388,7 @@ chmod($ro, 0755);
 rmdir($ro);
 $other = tempDir();
 App::respond(['api' => 'save'], $post, $sg, $oe + ['slideshowDir' => $other], $payload);
-check(is_file("$other/via-api.s3d.json"), 'option slideshowDir : fichier écrit ailleurs');
+check(is_file("$other/via-api.diaporama.json"), 'option slideshowDir : fichier écrit ailleurs');
 removeTree($other);
 
 // connexion par mot de passe
@@ -401,6 +401,30 @@ $r = App::respond([], $sv, $sg, $oa);
 check(str_contains($r->body, 'href="?login"') && !str_contains($r->body, 'class="pick"'), 'visiteur : lien de connexion, aucun outil d’édition');
 same(403, App::respond(['api' => 'save'], $post, $sg, $oa, $payload)->status, 'sans session : 403');
 removeTree($sg);
+
+section('Fond sonore : <titre>.m3u à côté du diaporama');
+$mg = tempDir();
+makeImage("$mg/2026/12/01/08_00_00.jpg", 40, 20);
+mkdir("$mg/musique");
+file_put_contents("$mg/musique/a.mp3", 'x');
+file_put_contents("$mg/musique/b.ogg", 'x');
+file_put_contents("$mg/musique/texte.txt", 'x');
+file_put_contents("$mg/ete.diaporama.json", json_encode(['format' => Slideshows::FORMAT, 'version' => 1, 'title' => 'Été', 'photos' => ['2026/12/01/08_00_00.jpg']]));
+file_put_contents("$mg/ete.m3u", "\xEF\xBB\xBF#EXTM3U\n#EXTINF:12,Titre\nmusique/a.mp3\n\nhttp://exemple.test/x.mp3\n/etc/passwd\n../hors.mp3\nmusique/texte.txt\nmusique/absent.mp3\nmusique/b.ogg\nmusique/a.mp3\n");
+$mgal = new Gallery($mg);
+$mstore = new Slideshows($mg);
+same(['musique/a.mp3', 'musique/b.ogg'], $mstore->music('ete', $mgal), 'm3u : chemins relatifs valides seulement, sans doublon');
+same([], $mstore->music('absent', $mgal), 'pas de m3u : pas de musique');
+same([], $mstore->music('../ete', $mgal), 'identifiant hostile : rien');
+check($mgal->audio('musique/a.mp3') !== null && $mgal->audio('musique/texte.txt') === null && $mgal->audio('../x.mp3') === null, 'Gallery::audio : extensions et chemins contrôlés');
+$r = App::respond(['show' => 'ete'], $sv, $mg, $o);
+$d = $data($r);
+same(['/musique/a.mp3', '/musique/b.ogg'], $d['music'], 'page : adresses des morceaux');
+check(str_contains($r->body, 'id="viewer-music"') && str_contains($r->headers['Content-Security-Policy'], "media-src 'self'"), 'bouton musique et CSP media-src');
+unlink("$mg/ete.m3u");
+$r = App::respond(['show' => 'ete'], $sv, $mg, $o);
+check(!str_contains($r->body, 'id="viewer-music"') && $data($r)['music'] === [], 'sans m3u : pas de bouton musique');
+removeTree($mg);
 
 // ---------------------------------------------------------------------------
 section('App : réponses HTTP');

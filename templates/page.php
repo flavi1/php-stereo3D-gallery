@@ -2,7 +2,7 @@
 /**
  * Gabarit de la page. Variables : $t (textes), $title, $pageTitle, $rel, $mode (dir|range|show), $crumbs, $folders,
  * $photos, $sections, $notice, $from, $to, $days, $slideshow, $reopen, $slideshows, $isEditor, $share,
- * $editorAuth, $canWrite, $modes, $data, $assetVersion ; helpers : $e (échapper), $q (chemin dans une URL), $fmt (remplacer {n}).
+ * $editorAuth, $canWrite, $music, $modes, $data, $assetVersion ; helpers : $e (échapper), $q (chemin dans une URL), $fmt (remplacer {n}).
  *
  * @var array<string, string> $t
  */
@@ -193,6 +193,9 @@ foreach ($modes as $displayMode) {
             <a id="viewer-download" class="btn" href="#" download><?= $e($t['download']) ?></a>
             <?php if ($share && $slideshow !== null) : ?>
                 <button type="button" id="viewer-share" class="btn"><?= $e($t['share']) ?></button>
+            <?php endif; ?>
+            <?php if ($music !== []) : ?>
+                <button type="button" id="viewer-music" class="btn" aria-pressed="true"><?= $e($t['js.music_label_on']) ?></button>
             <?php endif; ?>
             <button type="button" id="viewer-settings" class="btn" aria-haspopup="dialog"><?= $e($t['settings']) ?></button>
             <button type="button" id="viewer-fullscreen" class="btn" data-exit="<?= $e($t['exit_fullscreen']) ?>"><?= $e($t['fullscreen']) ?></button>
