@@ -58,7 +58,7 @@
      *  - sbs : le téléviseur étire chaque moitié de l'écran sur toute la largeur -> on écrase de moitié ;
      *  - tab : idem à la verticale ;
      *  - parallel : chaque vue dans sa moitié d'écran, sans déformation (casque, vision parallèle) ;
-     *  - ana-* : les deux vues superposées (les filtres de couleur font le reste).
+     *  - ana-* : les deux vues superposées (voir anaglyphGeometry) ;
      */
     function placeEyes(mode, aspect, vw, vh) {
         var f;
@@ -89,33 +89,207 @@
         }
     }
 
+    // ------------------------------------------------------------------ anaglyphes
+
     /*
-     * Matrices feColorMatrix (4 lignes × 5 colonnes) appliquées à chaque œil.
-     * Les deux images filtrées sont ensuite additionnées (mix-blend-mode: screen) ;
-     * l'œil gauche passe par le filtre rouge (ou vert pour vert/magenta).
-     * Dubois : coefficients de « A new method for creating anaglyphs with minimal retinal rivalry » (2001).
+     * Un anaglyphe est la somme de deux images filtrées : sortie = M_gauche · G + M_droite · D,
+     * écrêtée à [0, 1]. Les matrices (4 lignes RVBA × 5 colonnes, format feColorMatrix) de base
+     * viennent de la littérature ; Dubois : « A new method for creating anaglyphs with minimal
+     * retinal rivalry » (2001). Un profil ajoute des réglages par-dessus une base :
+     *
+     *  - gainL / gainR : intensité de chaque œil (réduit la fuite à la source) ;
+     *  - ghostL / ghostR : suppression du fantôme. L'œil gauche (lentille rouge) voit un peu de
+     *    l'image de droite ; on retranche donc de son canal une fraction de la luminance de
+     *    l'image de droite (ghostL), et symétriquement (ghostR) ;
+     *  - saturation : 1 = couleurs, 0 = noir et blanc (réduit la rivalité rétinienne).
      */
-    var ANAGLYPHS = {
-        'ana-color': {
+    var LUMA = [0.299, 0.587, 0.114];
+    var ALPHA_ROW = [0, 0, 0, 1, 0];
+
+    var BASES = {
+        'rc-color': {
+            family: 'rc',
             left: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
             right: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]
         },
-        'ana-gray': {
+        'rc-gray': {
+            family: 'rc',
             left: [0.299, 0.587, 0.114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
             right: [0, 0, 0, 0, 0, 0.299, 0.587, 0.114, 0, 0, 0.299, 0.587, 0.114, 0, 0, 0, 0, 0, 1, 0]
         },
-        'ana-dubois': {
+        'rc-dubois': {
+            family: 'rc',
             left: [0.437, 0.449, 0.164, 0, 0, -0.062, -0.062, -0.024, 0, 0, -0.048, -0.05, -0.017, 0, 0, 0, 0, 0, 1, 0],
             right: [-0.011, -0.032, -0.007, 0, 0, 0.377, 0.761, 0.009, 0, 0, -0.026, -0.093, 1.234, 0, 0, 0, 0, 0, 1, 0]
         },
-        'ana-gm': {
+        'gm-color': {
+            family: 'gm',
             left: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
             right: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]
+        },
+        // ambre (R + V) pour l'œil gauche, bleu (luminance) pour l'œil droit
+        'ab-color': {
+            family: 'ab',
+            left: [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
+            right: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.299, 0.587, 0.114, 0, 0, 0, 0, 0, 1, 0]
         }
     };
 
+    /** Familles d'anaglyphes = modes d'affichage « ana-<famille> ». */
+    var FAMILIES = ['rc', 'gm', 'ab'];
+    var PRESET_IDS = ['rc-dubois', 'rc-color', 'rc-gray', 'gm-color', 'ab-color'];
+    var DEFAULT_PRESET = { rc: 'rc-dubois', gm: 'gm-color', ab: 'ab-color' };
+
+    var LIMITS = { gain: [0.4, 1.6], ghost: [0, 0.6], saturation: [0, 1] };
+
+    function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
     function isAnaglyph(mode) {
-        return Object.prototype.hasOwnProperty.call(ANAGLYPHS, mode);
+        return typeof mode === 'string' && mode.indexOf('ana-') === 0 && FAMILIES.indexOf(mode.slice(4)) >= 0;
+    }
+
+    function familyOf(mode) { return isAnaglyph(mode) ? mode.slice(4) : null; }
+
+    /** Profil sans aucun réglage : la base telle quelle. */
+    function presetProfile(id) {
+        if (!Object.prototype.hasOwnProperty.call(BASES, id)) { return null; }
+        return {
+            id: id, family: BASES[id].family, base: id,
+            gainL: 1, gainR: 1, ghostL: 0, ghostR: 0, saturation: 1
+        };
+    }
+
+    /**
+     * Valide et borne un profil venant du stockage ou d'un fichier importé (donnée non fiable).
+     * Retourne null s'il est inutilisable.
+     */
+    function normalizeProfile(raw) {
+        if (!raw || typeof raw !== 'object') { return null; }
+        if (typeof raw.id !== 'string' || !/^[\w-]{1,48}$/.test(raw.id)) { return null; }
+        if (typeof raw.base !== 'string' || !Object.prototype.hasOwnProperty.call(BASES, raw.base)) { return null; }
+        var num = function (v, def, lim) {
+            return typeof v === 'number' && isFinite(v) ? clamp(v, lim[0], lim[1]) : def;
+        };
+        var name = typeof raw.name === 'string' ? raw.name.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 40) : '';
+        return {
+            id: raw.id, name: name, family: BASES[raw.base].family, base: raw.base,
+            gainL: num(raw.gainL, 1, LIMITS.gain), gainR: num(raw.gainR, 1, LIMITS.gain),
+            ghostL: num(raw.ghostL, 0, LIMITS.ghost), ghostR: num(raw.ghostR, 0, LIMITS.ghost),
+            saturation: num(raw.saturation, 1, LIMITS.saturation)
+        };
+    }
+
+    function round5(v) { return Math.round(v * 1e5) / 1e5; }
+
+    /** Matrices (20 coefficients chacune) de l'œil gauche et de l'œil droit pour un profil. */
+    function buildMatrices(profile) {
+        var base = BASES[profile.base];
+        var s = profile.saturation;
+        var out = {};
+        var owner = [];
+        for (var i = 0; i < 3; i++) {
+            owner.push(rowWeight(base.left, i) >= rowWeight(base.right, i)); // ligne « gauche » ?
+        }
+        [['left', profile.gainL], ['right', profile.gainR]].forEach(function (pair) {
+            var src = base[pair[0]];
+            var gain = pair[1];
+            var m = [];
+            for (var row = 0; row < 3; row++) {
+                var o = row * 5;
+                for (var j = 0; j < 3; j++) {
+                    // couleur désaturée c' = s·c + (1-s)·luma(c) ; coefficient sur c_j
+                    var v = 0;
+                    for (var k = 0; k < 3; k++) {
+                        v += src[o + k] * ((k === j ? s : 0) + (1 - s) * LUMA[j]);
+                    }
+                    m.push(v * gain);
+                }
+                m.push(0, src[o + 4] * gain);
+            }
+            out[pair[0]] = m.concat(ALPHA_ROW);
+        });
+        for (var r = 0; r < 3; r++) {
+            for (var c = 0; c < 3; c++) {
+                if (owner[r]) {
+                    out.right[r * 5 + c] -= profile.ghostL * LUMA[c];
+                } else {
+                    out.left[r * 5 + c] -= profile.ghostR * LUMA[c];
+                }
+            }
+        }
+        out.left = out.left.map(round5);
+        out.right = out.right.map(round5);
+        return out;
+    }
+
+    function rowWeight(m, row) {
+        return Math.abs(m[row * 5]) + Math.abs(m[row * 5 + 1]) + Math.abs(m[row * 5 + 2]);
+    }
+
+    /**
+     * Sépare une matrice en parties positive et négative, toutes deux à demi-échelle : un filtre
+     * SVG écrête chaque résultat intermédiaire à [0, 1], et la ligne bleue de Dubois dépasse 1.
+     * Le filtre recompose : sortie = 2·(P_g + P_d) − 2·(N_g + N_d).
+     */
+    function splitHalf(m) {
+        var pos = [];
+        var neg = [];
+        for (var i = 0; i < 15; i++) {
+            pos.push(round5(Math.max(m[i], 0) / 2));
+            neg.push(round5(Math.max(-m[i], 0) / 2));
+        }
+        return { pos: pos.concat(ALPHA_ROW), neg: neg.concat(ALPHA_ROW) };
+    }
+
+    /** Pixel de sortie attendu (entrées et sorties dans [0, 1]) : référence mathématique exacte. */
+    function mixPixel(matrices, left, right) {
+        var out = [];
+        for (var row = 0; row < 3; row++) {
+            var v = matrices.left[row * 5 + 4] + matrices.right[row * 5 + 4];
+            for (var k = 0; k < 3; k++) {
+                v += matrices.left[row * 5 + k] * left[k] + matrices.right[row * 5 + k] * right[k];
+            }
+            out.push(clamp(v, 0, 1));
+        }
+        return out;
+    }
+
+    /** Même calcul, mais par la chaîne de primitives du filtre SVG (avec ses écrêtages intermédiaires). */
+    function mixPixelFiltered(matrices, left, right) {
+        var L = splitHalf(matrices.left);
+        var R = splitHalf(matrices.right);
+        var apply = function (m, c, row) {
+            return clamp(m[row * 5] * c[0] + m[row * 5 + 1] * c[1] + m[row * 5 + 2] * c[2] + m[row * 5 + 4], 0, 1);
+        };
+        var out = [];
+        for (var row = 0; row < 3; row++) {
+            var p = clamp(apply(L.pos, left, row) + apply(R.pos, right, row), 0, 1);
+            var n = clamp(apply(L.neg, left, row) + apply(R.neg, right, row), 0, 1);
+            var nbar = clamp(1 - 2 * n, 0, 1);
+            out.push(clamp(2 * p + nbar - 1, 0, 1));
+        }
+        return out;
+    }
+
+    /**
+     * Géométrie du rendu anaglyphe en un seul filtre : la photo entière est dessinée à l'échelle
+     * (image), le filtre décale la vue droite sur la vue gauche (shift), la sortie est rognée à
+     * la zone de la vue gauche (clip). Tout est arrondi au pixel pour que le décalage soit net.
+     */
+    function anaglyphGeometry(rects, imgW, imgH, vw, vh, swap) {
+        var f = contain(rects.aspect, vw, vh);
+        var clip = r(Math.round(f.x), Math.round(f.y), Math.max(1, Math.round(f.w)), Math.max(1, Math.round(f.h)));
+        var a = swap ? rects.right : rects.left;
+        var b = swap ? rects.left : rects.right;
+        var sx = clip.w / a.w;
+        var sy = clip.h / a.h;
+        var shift = { dx: -(b.x - a.x) * sx, dy: -(b.y - a.y) * sy };
+        var image = r(clip.x - a.x * sx, clip.y - a.y * sy, imgW * sx, imgH * sy);
+        // L'interpolation de l'image mélange la dernière colonne d'une vue avec la première de
+        // l'autre : on rogne 1 px de chaque côté, sur l'axe où les deux vues se touchent.
+        if (shift.dx !== 0 && clip.w > 4) { clip = r(clip.x + 1, clip.y, clip.w - 2, clip.h); }
+        if (shift.dy !== 0 && clip.h > 4) { clip = r(clip.x, clip.y + 1, clip.w, clip.h - 2); }
+        return { clip: clip, image: image, shift: shift };
     }
 
     /** Vitesses du diaporama (secondes entre deux photos). */
@@ -140,8 +314,20 @@
         eyeRects: eyeRects,
         contain: contain,
         placeEyes: placeEyes,
-        ANAGLYPHS: ANAGLYPHS,
+        BASES: BASES,
+        FAMILIES: FAMILIES,
+        PRESET_IDS: PRESET_IDS,
+        DEFAULT_PRESET: DEFAULT_PRESET,
+        LIMITS: LIMITS,
         isAnaglyph: isAnaglyph,
+        familyOf: familyOf,
+        presetProfile: presetProfile,
+        normalizeProfile: normalizeProfile,
+        buildMatrices: buildMatrices,
+        splitHalf: splitHalf,
+        mixPixel: mixPixel,
+        mixPixelFiltered: mixPixelFiltered,
+        anaglyphGeometry: anaglyphGeometry,
         INTERVALS: INTERVALS,
         DEFAULT_INTERVAL_INDEX: DEFAULT_INTERVAL_INDEX,
         stepInterval: stepInterval,

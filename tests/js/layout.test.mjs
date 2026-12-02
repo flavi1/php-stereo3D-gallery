@@ -71,31 +71,130 @@ test('placeEyes parallel : sans déformation', () => {
 });
 
 test('placeEyes anaglyphes : vues superposées', () => {
-    for (const mode of Object.keys(L.ANAGLYPHS)) {
+    for (const mode of ['ana-rc', 'ana-gm', 'ana-ab']) {
         const p = L.placeEyes(mode, 16 / 9, 1280, 720);
         assert.deepEqual(p.left, p.right);
+        assert.equal(L.isAnaglyph(mode), true);
     }
     assert.equal(L.isAnaglyph('sbs'), false);
+    assert.equal(L.isAnaglyph('ana-xx'), false);
+    assert.equal(L.familyOf('ana-gm'), 'gm');
+    assert.equal(L.familyOf('2d'), null);
 });
 
-test('matrices anaglyphes : 4×5 coefficients, œil gauche rouge / droit cyan', () => {
-    for (const [id, m] of Object.entries(L.ANAGLYPHS)) {
-        assert.equal(m.left.length, 20, id);
-        assert.equal(m.right.length, 20, id);
+const byte = (c) => c.map((v) => Math.round(v * 255));
+
+test('préréglages : chaque famille a un préréglage par défaut valide', () => {
+    for (const family of L.FAMILIES) {
+        const p = L.presetProfile(L.DEFAULT_PRESET[family]);
+        assert.equal(p.family, family);
+        assert.equal(p.gainL, 1);
+        assert.equal(p.ghostR, 0);
     }
-    const c = L.ANAGLYPHS['ana-color'];
-    assert.deepEqual(c.left.slice(0, 5), [1, 0, 0, 0, 0]);   // R <- R
-    assert.deepEqual(c.right.slice(0, 5), [0, 0, 0, 0, 0]);  // pas de rouge à droite
-    assert.deepEqual(c.right.slice(5, 10), [0, 1, 0, 0, 0]); // G <- G
-    // un blanc pur doit rester blanc une fois les deux yeux additionnés
-    for (const id of ['ana-color', 'ana-gray', 'ana-dubois', 'ana-gm']) {
-        const m = L.ANAGLYPHS[id];
-        for (let row = 0; row < 3; row++) {
-            const sum = (k) => m[k].slice(row * 5, row * 5 + 3).reduce((a, b) => a + b, 0);
-            const total = sum('left') + sum('right');
-            assert.ok(total > 0.9 && total < 1.4, `${id} ligne ${row} : ${total}`);
+    assert.equal(L.presetProfile('inconnu'), null);
+    assert.equal(L.presetProfile('__proto__'), null);
+});
+
+test('buildMatrices : sans réglage = la base telle quelle', () => {
+    const m = L.buildMatrices(L.presetProfile('rc-dubois'));
+    assert.deepEqual(m.left, L.BASES['rc-dubois'].left);
+    assert.deepEqual(m.right, L.BASES['rc-dubois'].right);
+});
+
+test('Dubois : un blanc reste blanc', () => {
+    const m = L.buildMatrices(L.presetProfile('rc-dubois'));
+    assert.deepEqual(byte(L.mixPixel(m, [1, 1, 1], [1, 1, 1])), [255, 255, 255]);
+});
+
+test('Dubois : rouge à gauche, cyan à droite (valeur mesurée dans Chrome : 101, 181, 255)', () => {
+    const m = L.buildMatrices(L.presetProfile('rc-dubois'));
+    assert.deepEqual(byte(L.mixPixel(m, [1, 0, 0], [0, 1, 1])), [101, 181, 255]);
+});
+
+test('rouge/cyan couleur : le rouge vient de l’œil gauche, vert et bleu de l’œil droit', () => {
+    const m = L.buildMatrices(L.presetProfile('rc-color'));
+    assert.deepEqual(byte(L.mixPixel(m, [1, 0.5, 0.5], [0.2, 0.7, 0.9])), [255, 179, 230]);
+    assert.deepEqual(byte(L.mixPixel(m, [1, 1, 1], [0, 0, 0])), [255, 0, 0]);
+});
+
+test('gain : multiplie l’intensité de son œil seulement', () => {
+    const m = L.buildMatrices({ ...L.presetProfile('rc-color'), gainL: 0.5 });
+    assert.deepEqual(byte(L.mixPixel(m, [1, 1, 1], [1, 1, 1])), [128, 255, 255]);
+});
+
+test('suppression du fantôme : retire la luminance de l’autre image du canal de l’œil', () => {
+    const m = L.buildMatrices({ ...L.presetProfile('rc-color'), ghostL: 0.2, ghostR: 0.1 });
+    assert.deepEqual(
+        byte(L.mixPixel(m, [0.8, 0.8, 0.8], [0.5, 0.5, 0.5])),
+        byte([0.8 - 0.2 * 0.5, 0.5 - 0.1 * 0.8, 0.5 - 0.1 * 0.8])
+    );
+    for (const v of L.mixPixel(m, [0, 0, 0], [1, 1, 1])) { assert.ok(v >= 0 && v <= 1); }
+});
+
+test('saturation 0 : l’œil ne voit plus que la luminance', () => {
+    const m = L.buildMatrices({ ...L.presetProfile('rc-color'), saturation: 0 });
+    const lum = 0.299 * 0.9 + 0.587 * 0.2 + 0.114 * 0.4;
+    assert.deepEqual(byte(L.mixPixel(m, [0.9, 0.2, 0.4], [0, 0, 0])), [Math.round(lum * 255), 0, 0]);
+});
+
+test('la chaîne du filtre SVG (demi-échelle, soustraction inversée) donne le pixel du calcul exact', () => {
+    const samples = [[0, 0, 0], [1, 1, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0.5], [0.9, 0.3, 0.1], [0.2, 0.7, 0.95]];
+    const profiles = [
+        ...L.PRESET_IDS.map((id) => L.presetProfile(id)),
+        { ...L.presetProfile('rc-dubois'), ghostL: 0.15, ghostR: 0.25, gainL: 1.2, saturation: 0.6 },
+        { ...L.presetProfile('gm-color'), ghostL: 0.3, ghostR: 0.3 }
+    ];
+    for (const p of profiles) {
+        const m = L.buildMatrices(p);
+        for (const l of samples) {
+            for (const r of samples) {
+                const exact = L.mixPixel(m, l, r);
+                const chain = L.mixPixelFiltered(m, l, r);
+                exact.forEach((v, i) => near(chain[i], v, 0.0025));
+            }
         }
     }
+});
+
+test('splitHalf : parties positive et négative, alpha conservé', () => {
+    const { pos, neg } = L.splitHalf(L.buildMatrices(L.presetProfile('rc-dubois')).right);
+    assert.equal(pos.length, 20);
+    assert.ok(pos.every((v) => v >= 0) && neg.every((v) => v >= 0));
+    assert.deepEqual(pos.slice(15), [0, 0, 0, 1, 0]);
+    assert.deepEqual(neg.slice(15), [0, 0, 0, 1, 0]);
+    near(pos[12], 1.234 / 2);
+    near(neg[10], 0.026 / 2);
+});
+
+test('normalizeProfile : données non fiables bornées ou refusées', () => {
+    const ok = L.normalizeProfile({ id: 'custom-a1', name: '  Mon écran \n', base: 'rc-dubois', gainL: 9, gainR: -3, ghostL: 0.2, ghostR: 'x', saturation: 0.5, extra: 1 });
+    assert.equal(ok.name, 'Mon écran');
+    assert.equal(ok.gainL, L.LIMITS.gain[1]);
+    assert.equal(ok.gainR, L.LIMITS.gain[0]);
+    assert.equal(ok.ghostR, 0);
+    assert.equal(ok.family, 'rc');
+    assert.equal('extra' in ok, false);
+    for (const bad of [null, 5, 'x', {}, { id: 'a b', base: 'rc-dubois' }, { id: 'x', base: 'nope' }, { id: 'x', base: '__proto__' }, { id: '../x', base: 'rc-dubois' }]) {
+        assert.equal(L.normalizeProfile(bad), null, JSON.stringify(bad));
+    }
+    assert.equal(L.normalizeProfile({ id: 'x', base: 'gm-color', name: 'a'.repeat(100) }).name.length, 40);
+});
+
+test('anaglyphGeometry : photo entière à l’échelle, vue droite ramenée sur la vue gauche', () => {
+    let g = L.anaglyphGeometry(L.eyeRects('hsbs', 4608, 2592), 4608, 2592, 1280, 720, false);
+    assert.deepEqual(g.clip, { x: 1, y: 0, w: 1278, h: 720 }); // 1 px rogné de chaque côté de la jonction
+    assert.deepEqual(g.image, { x: 0, y: 0, w: 2560, h: 720 });
+    assert.equal(g.shift.dx, -1280);
+    assert.equal(g.shift.dy + 0, 0);
+    g = L.anaglyphGeometry(L.eyeRects('hsbs', 4608, 2592), 4608, 2592, 1280, 720, true); // yeux inversés
+    assert.deepEqual(g.image, { x: -1280, y: 0, w: 2560, h: 720 });
+    assert.equal(g.shift.dx, 1280);
+    g = L.anaglyphGeometry(L.eyeRects('htab', 1920, 1080), 1920, 1080, 1000, 1000, false);
+    assert.equal(g.shift.dx + 0, 0);
+    assert.equal(g.shift.dy, -(g.clip.h + 2));
+    g = L.anaglyphGeometry(L.eyeRects('2d', 800, 600), 800, 600, 1600, 900, false); // 2D : aucun décalage
+    assert.deepEqual([g.shift.dx + 0, g.shift.dy + 0], [0, 0]);
+    assert.deepEqual(g.clip, { x: 200, y: 0, w: 1200, h: 900 });
 });
 
 test('vitesse du diaporama : bornes et sens', () => {
