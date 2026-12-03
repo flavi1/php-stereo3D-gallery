@@ -152,6 +152,7 @@
  "js.preset_rc-dubois": "Red/cyan optimised (Dubois)",
  "js.preset_rc-color": "Red/cyan colour",
  "js.preset_rc-gray": "Red/cyan black and white",
+ "js.preset_rc-anti": "Red/cyan anti-ghosting",
  "js.preset_gm-color": "Green/magenta colour",
  "js.preset_ab-color": "Amber/blue colour",
  "js.profile_set": "Colour profile: {name}",

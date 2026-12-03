@@ -122,6 +122,15 @@
             left: [0.437, 0.449, 0.164, 0, 0, -0.062, -0.062, -0.024, 0, 0, -0.048, -0.05, -0.017, 0, 0, 0, 0, 0, 1, 0],
             right: [-0.011, -0.032, -0.007, 0, 0, 0.377, 0.761, 0.009, 0, 0, -0.026, -0.093, 1.234, 0, 0, 0, 0, 0, 1, 0]
         },
+        // Anti-fantôme (mesuré sur des lunettes dont la lentille rouge laisse passer du vert et du bleu) :
+        // le rouge de l'œil gauche est relevé (luminance pondérée, noirs à 0,044), et le vert de l'œil droit
+        // est reconstruit surtout avec du rouge et du bleu de la vue droite (le vert est ce qui fuit le plus).
+        // Valeurs issues d'un calcul qui minimise la dérive de teinte sous un plafond de fuite.
+        'rc-anti': {
+            family: 'rc',
+            left: [0.8126, 0.4971, 0.3155, 0, 0.044, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
+            right: [0, 0, 0, 0, 0, 0.45, 0.89, 0.03, 0, 0, 0.48, 0, 0.99, 0, 0, 0, 0, 0, 1, 0]
+        },
         'gm-color': {
             family: 'gm',
             left: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
@@ -148,7 +157,7 @@
 
     /** Familles d'anaglyphes = modes d'affichage « ana-<famille> ». */
     var FAMILIES = ['rc', 'gm', 'ab'];
-    var PRESET_IDS = ['rc-dubois', 'rc-color', 'rc-gray', 'gm-color', 'ab-color'];
+    var PRESET_IDS = ['rc-dubois', 'rc-color', 'rc-gray', 'rc-anti', 'gm-color', 'ab-color'];
     var DEFAULT_PRESET = { rc: 'rc-dubois', gm: 'gm-color', ab: 'ab-color' };
 
     var CONVERGE_MAX = 0.06; // ± 6 % de la largeur d'une vue

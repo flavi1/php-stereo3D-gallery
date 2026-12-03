@@ -152,6 +152,7 @@
  "js.preset_rc-dubois": "Đỏ/lục lam tối ưu (Dubois)",
  "js.preset_rc-color": "Đỏ/lục lam có màu",
  "js.preset_rc-gray": "Đỏ/lục lam đen trắng",
+ "js.preset_rc-anti": "Đỏ/lục lam chống bóng ma",
  "js.preset_gm-color": "Lục/đỏ tươi có màu",
  "js.preset_ab-color": "Hổ phách/lam có màu",
  "js.profile_set": "Cấu hình màu: {name}",

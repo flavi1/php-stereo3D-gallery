@@ -152,6 +152,7 @@
  "js.preset_rc-dubois": "Rouge/cyan optimisé (Dubois)",
  "js.preset_rc-color": "Rouge/cyan couleur",
  "js.preset_rc-gray": "Rouge/cyan noir et blanc",
+ "js.preset_rc-anti": "Rouge/cyan anti-fantôme",
  "js.preset_gm-color": "Vert/magenta couleur",
  "js.preset_ab-color": "Ambre/bleu couleur",
  "js.profile_set": "Réglage des couleurs : {name}",

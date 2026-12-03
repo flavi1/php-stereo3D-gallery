@@ -348,7 +348,7 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     c.check(opts == ["ab-color"], f"ab : un seul préréglage ({opts})")
     page.select_option("#settings-mode", "ana-rc")
     opts = page.eval_on_selector_all("#settings-profile option", "o => o.map(x => x.value)")
-    c.check(opts == ["rc-dubois", "rc-color", "rc-gray"], f"rc : Dubois, couleur, gris ({opts})")
+    c.check(opts == ["rc-dubois", "rc-color", "rc-gray", "rc-anti"], f"rc : Dubois, couleur, gris, anti-fantôme ({opts})")
     c.check(page.input_value("#settings-profile") == "rc-dubois", "Dubois par défaut")
     page.select_option("#settings-mode", "sbs")
     c.check(not page.is_visible("#settings-profile-box"), "réglage des couleurs masqué hors anaglyphe")
@@ -514,6 +514,20 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     expected = [(l[0], r[1], r[2]) for l, r in zip(BANDS_LEFT, BANDS_RIGHT)]
     got = pixels(page)
     c.check(all(close_to(g, e) for g, e in zip(got, expected)), f"rouge/cyan couleur : rouge de l'œil gauche, vert et bleu de l'œil droit {got} / {expected}")
+
+    set_profile(page, "rc-anti")
+    ANTI_L = [0.85, 0.52, 0.33]
+    ANTI_G = [0.45, 0.89, 0.03]
+    ANTI_B = [0.48, 0.0, 0.99]
+    def anti(l, r):
+        red = 0.044 + 0.956 * max(0, min(1, sum(ANTI_L[k] * l[k] / 255 for k in range(3))))
+        g = max(0, min(1, sum(ANTI_G[k] * r[k] / 255 for k in range(3))))
+        b = max(0, min(1, sum(ANTI_B[k] * r[k] / 255 for k in range(3))))
+        return [round(red * 255), round(g * 255), round(b * 255)]
+    expected = [anti(l, r) for l, r in zip(BANDS_LEFT, BANDS_RIGHT)]
+    got = pixels(page)
+    c.check(all(close_to(g, e, 6) for g, e in zip(got, expected)), f"anti-fantôme : pixels conformes au calcul {got} / {expected}")
+    set_profile(page, "rc-color")
 
     open_settings(page)
     page.click("#settings-calibrate")
