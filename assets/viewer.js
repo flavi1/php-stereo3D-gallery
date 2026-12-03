@@ -23,6 +23,7 @@
     var IDLE_MS = 5000;
     var CACHE_SIZE = 5;
     var MAX_CUSTOM_PROFILES = 30;
+    var MAX_CANVAS_PIXELS = 4000000; // au-delà, le canvas est calculé en plus basse résolution puis agrandi
     var STORAGE_KEY = 'stereo3d-gallery';
     var PROFILES_KEY = 'stereo3d-gallery-profiles';
 
@@ -41,7 +42,7 @@
         faster: $('viewer-faster'), interval: $('viewer-interval'),
         vplay: $('viewer-vplay'), vplayIcon: $('viewer-vplay-icon'), seek: $('viewer-seek'), vtime: $('viewer-time'),
         live: $('viewer-live'), status: $('viewer-status'),
-        settings: $('settings'), mode: $('settings-mode'), swap: $('settings-swap'), convergeBox: $('settings-converge-box'), converge: $('settings-converge'),
+        settings: $('settings'), mode: $('settings-mode'), swap: $('settings-swap'), rendererBox: $('settings-renderer-box'), renderer: $('settings-renderer'), convergeBox: $('settings-converge-box'), converge: $('settings-converge'),
         convergeValue: $('settings-converge-value'), convergeReset: $('settings-converge-reset'),
         profileBox: $('settings-profile-box'), profile: $('settings-profile'),
         calibrateBtn: $('settings-calibrate'), deleteBtn: $('settings-delete'),
@@ -65,7 +66,9 @@
         swap: false,
         converge: 0,         // décalage de la vue droite (anaglyphes), fraction de la largeur d'une vue
         intervalIndex: L.DEFAULT_INTERVAL_INDEX,
-        profile: { rc: L.DEFAULT_PRESET.rc, gm: L.DEFAULT_PRESET.gm, ab: L.DEFAULT_PRESET.ab }, // id choisi par famille
+        renderer: 'svg',     // rendu des anaglyphes de photos : 'svg' (filtre) ou 'canvas' (calcul par pixel)
+        profile: { rc: L.DEFAULT_PRESET.rc, gm: L.DEFAULT_PRESET.gm, ab: L.DEFAULT_PRESET.ab }, // id choisi par famille (rendu SVG)
+        profileCanvas: { rc: L.DEFAULT_PRESET.rc, gm: L.DEFAULT_PRESET.gm, ab: L.DEFAULT_PRESET.ab }, // idem pour le rendu canvas
         custom: [],          // réglages personnels (normalisés)
         playing: false,
         current: null,       // { photo, img, w, h } de la photo affichée
@@ -89,6 +92,7 @@
             var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
             if (saved.mode && modeLabels[saved.mode]) { state.mode = saved.mode; }
             state.swap = !!saved.swap;
+            if (L.RENDERERS.indexOf(saved.renderer) >= 0) { state.renderer = saved.renderer; }
             if (typeof saved.converge === 'number' && isFinite(saved.converge)) {
                 state.converge = Math.max(-L.CONVERGE_MAX, Math.min(L.CONVERGE_MAX, saved.converge));
             }
@@ -96,11 +100,14 @@
                 saved.intervalIndex < L.INTERVALS.length) {
                 state.intervalIndex = saved.intervalIndex;
             }
-            if (saved.profile && typeof saved.profile === 'object') {
-                L.FAMILIES.forEach(function (f) {
-                    if (typeof saved.profile[f] === 'string') { state.profile[f] = saved.profile[f]; }
-                });
-            }
+            [['profile', 'profile'], ['profileCanvas', 'profileCanvas']].forEach(function (pair) {
+                var from = saved[pair[0]];
+                if (from && typeof from === 'object') {
+                    L.FAMILIES.forEach(function (f) {
+                        if (typeof from[f] === 'string') { state[pair[1]][f] = from[f]; }
+                    });
+                }
+            });
         } catch (e) { /* stockage indisponible : on garde les valeurs par défaut */ }
         try {
             var list = JSON.parse(localStorage.getItem(PROFILES_KEY) || '[]');
@@ -108,15 +115,18 @@
                 .filter(Boolean).slice(0, MAX_CUSTOM_PROFILES);
         } catch (e) { state.custom = []; }
         // un réglage choisi mais disparu : retour au préréglage de la famille
-        L.FAMILIES.forEach(function (f) {
-            if (!profileById(state.profile[f])) { state.profile[f] = L.DEFAULT_PRESET[f]; }
+        L.RENDERERS.forEach(function (r) {
+            L.FAMILIES.forEach(function (f) {
+                if (!usableProfile(state[profileKey(r)][f], f, r)) { state[profileKey(r)][f] = L.DEFAULT_PRESET[f]; }
+            });
         });
     }
 
     function savePrefs() {
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                mode: state.mode, swap: state.swap, converge: state.converge, intervalIndex: state.intervalIndex, profile: state.profile
+                mode: state.mode, swap: state.swap, renderer: state.renderer, converge: state.converge, intervalIndex: state.intervalIndex,
+                profile: state.profile, profileCanvas: state.profileCanvas
             }));
         } catch (e) { /* ignoré */ }
     }
@@ -153,9 +163,19 @@
 
     function isCustom(profile) { return !!profile && profile.id.indexOf('custom-') === 0; }
 
+    function profileKey(renderer) { return renderer === 'canvas' ? 'profileCanvas' : 'profile'; }
+
+    // Un réglage est utilisable avec un rendu s'il existe, est de la bonne famille et, pour un préréglage
+    // propre au canvas, si le rendu est le canvas. Les réglages personnels marchent avec les deux.
+    function usableProfile(id, family, renderer) {
+        var p = profileById(id);
+        if (!p || p.family !== family) { return false; }
+        return !(L.BASES[id] && L.BASES[id].canvasOnly && renderer !== 'canvas');
+    }
+
     function currentProfile() {
         var family = L.familyOf(state.mode) || 'rc';
-        return profileById(state.profile[family]) || L.presetProfile(L.DEFAULT_PRESET[family]);
+        return profileById(state[profileKey(state.renderer)][family]) || L.presetProfile(L.DEFAULT_PRESET[family]);
     }
 
     function newProfileId() {
@@ -166,6 +186,7 @@
 
     var eyes = {};
     var ana = {};
+    var cnv = { key: '', left: null, right: null, out: null, w: 0, h: 0, fo: null, canvas: null, ctx: null, eyeL: null, eyeR: null };
 
     function svgEl(name, attrs) {
         var node = document.createElementNS(SVG_NS, name);
@@ -287,7 +308,51 @@
         filtered.appendChild(ana.fo);
         ana.group.appendChild(filtered);
         el.svg.appendChild(ana.group);
+        // rendu canvas : un <canvas> dans un <foreignObject> (position par attributs, sans style en ligne)
+        cnv.fo = svgEl('foreignObject', { x: 0, y: 0, width: 1, height: 1, display: 'none', 'aria-hidden': 'true' });
+        cnv.canvas = document.createElement('canvas');
+        cnv.canvas.className = 'viewer__canvas';
+        cnv.canvas.setAttribute('aria-hidden', 'true');
+        cnv.fo.appendChild(cnv.canvas);
+        el.svg.appendChild(cnv.fo);
         vids = [eyes.left.video, eyes.right.video, ana.video];
+    }
+
+    // Rendu canvas : chaque vue est dessinée à la taille de l'écran (la vue droite décalée comme avec le
+    // filtre SVG), puis mélangée pixel par pixel. Les deux tampons sont gardés tant que la photo, la taille
+    // ou le décalage ne changent pas : changer de réglage de couleur ne refait que le mélange.
+    function renderCanvas(cur, g, prof) {
+        var dpr = window.devicePixelRatio || 1;
+        var scale = Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / (g.clip.w * g.clip.h)));
+        var cw = Math.max(1, Math.round(g.clip.w * scale));
+        var ch = Math.max(1, Math.round(g.clip.h * scale));
+        var key = [cur.photo.url, cw, ch, g.image.x, g.image.y, g.image.w, g.image.h, g.shift.dx, g.shift.dy, g.clip.x, g.clip.y].join('|');
+        if (cnv.key !== key) {
+            [['eyeL', 0, 0, 'left'], ['eyeR', g.shift.dx, g.shift.dy, 'right']].forEach(function (e) {
+                var c = cnv[e[0]] || (cnv[e[0]] = document.createElement('canvas'));
+                c.width = cw;
+                c.height = ch;
+                var ctx = c.getContext('2d', { willReadFrequently: true });
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(cur.img, (g.image.x - g.clip.x + e[1]) * scale, (g.image.y - g.clip.y + e[2]) * scale, g.image.w * scale, g.image.h * scale);
+                cnv[e[3]] = ctx.getImageData(0, 0, cw, ch).data;
+            });
+            cnv.key = key;
+            cnv.w = cw;
+            cnv.h = ch;
+            cnv.out = null;
+        }
+        var def = L.BASES[prof.base];
+        cnv.out = L.mixBuffers(cnv.left, cnv.right, L.buildMatrices(prof), prof.cancel, def && def.adaptive || null, cw, ch, cnv.out);
+        if (cnv.canvas.width !== cw || cnv.canvas.height !== ch) { cnv.canvas.width = cw; cnv.canvas.height = ch; }
+        if (!cnv.ctx) { cnv.ctx = cnv.canvas.getContext('2d'); }
+        cnv.ctx.putImageData(new ImageData(cnv.out, cw, ch), 0, 0);
+        cnv.fo.setAttribute('x', g.clip.x);
+        cnv.fo.setAttribute('y', g.clip.y);
+        cnv.fo.setAttribute('width', g.clip.w);
+        cnv.fo.setAttribute('height', g.clip.h);
+        cnv.fo.removeAttribute('display');
     }
 
     function placeEye(side, dest, src) {
@@ -315,8 +380,14 @@
             var g = L.anaglyphGeometry(rects, cur.w, cur.h, vw, vh, state.swap, state.converge);
             eyes.left.group.setAttribute('display', 'none');
             eyes.right.group.setAttribute('display', 'none');
-            ana.group.removeAttribute('display');
             var prof = currentProfile();
+            if (state.renderer === 'canvas' && cur.kind === 'image') { // photos seulement : les vidéos restent en SVG
+                ana.group.setAttribute('display', 'none');
+                renderCanvas(cur, g, prof);
+                return;
+            }
+            cnv.fo.setAttribute('display', 'none');
+            ana.group.removeAttribute('display');
             ana.filter.update(L.buildMatrices(prof), g.image, g.shift, prof.cancel);
             ana.clipRect.setAttribute('x', g.clip.x);
             ana.clipRect.setAttribute('y', g.clip.y);
@@ -333,6 +404,7 @@
             return;
         }
         ana.group.setAttribute('display', 'none');
+        cnv.fo.setAttribute('display', 'none');
         var srcLeft = state.swap ? rects.right : rects.left;
         var srcRight = state.swap ? rects.left : rects.right;
         var dest = L.placeEyes(state.mode, rects.aspect, vw, vh);
@@ -722,13 +794,15 @@
         syncConverge();
         var family = L.familyOf(state.mode);
         el.profileBox.hidden = !family;
+        el.rendererBox.hidden = !family;
+        el.renderer.value = state.renderer;
         if (!family) { return; }
         var select = el.profile;
         select.textContent = '';
         var presets = document.createElement('optgroup');
         presets.label = select.getAttribute('data-presets');
-        L.PRESET_IDS.forEach(function (id) {
-            if (L.BASES[id].family === family) { presets.appendChild(new Option(presetName(id), id)); }
+        L.presetsFor(family, state.renderer).forEach(function (id) {
+            presets.appendChild(new Option(presetName(id), id));
         });
         select.appendChild(presets);
         var mine = state.custom.filter(function (p) { return p.family === family; });
@@ -738,14 +812,23 @@
             mine.forEach(function (p) { custom.appendChild(new Option(p.name || p.id, p.id)); });
             select.appendChild(custom);
         }
-        select.value = state.profile[family];
+        select.value = state[profileKey(state.renderer)][family];
         el.deleteBtn.disabled = !isCustom(profileById(select.value));
+    }
+
+    function setRenderer(value, announce) {
+        if (L.RENDERERS.indexOf(value) < 0) { return; }
+        state.renderer = value;
+        syncProfileBox();
+        render();
+        savePrefs();
+        if (announce) { say(el.settingsStatus, fmt(t.renderer_set, { name: el.renderer.options[el.renderer.selectedIndex].text })); }
     }
 
     function setProfile(id, announce) {
         var family = L.familyOf(state.mode);
         if (!family || !profileById(id)) { return; }
-        state.profile[family] = id;
+        state[profileKey(state.renderer)][family] = id;
         el.profile.value = id;
         el.deleteBtn.disabled = !isCustom(profileById(id));
         render();
@@ -964,11 +1047,13 @@
 
     function deleteCurrentProfile() {
         var family = L.familyOf(state.mode);
-        var profile = family && profileById(state.profile[family]);
+        var profile = family && profileById(state[profileKey(state.renderer)][family]);
         if (!isCustom(profile)) { return; }
         state.custom = state.custom.filter(function (p) { return p.id !== profile.id; });
         saveProfiles();
-        state.profile[family] = L.DEFAULT_PRESET[family];
+        L.RENDERERS.forEach(function (r) { // le réglage supprimé n'est plus choisi dans aucun rendu
+            if (state[profileKey(r)][family] === profile.id) { state[profileKey(r)][family] = L.DEFAULT_PRESET[family]; }
+        });
         syncProfileBox();
         render();
         savePrefs();
@@ -1148,7 +1233,7 @@
         });
         state.custom = state.custom.filter(function (p) { return p.id !== saved.id; }).concat([saved]);
         saveProfiles();
-        state.profile[saved.family] = saved.id;
+        state[profileKey(state.renderer)][saved.family] = saved.id;
         savePrefs();
         syncProfileBox();
         render();
@@ -1205,6 +1290,7 @@
         el.converge.addEventListener('input', function () { setConverge(el.converge.value * CONVERGE_STEP, false); });
         el.convergeReset.addEventListener('click', function () { setConverge(0, false); });
         el.profile.addEventListener('change', function () { setProfile(el.profile.value, true); });
+        el.renderer.addEventListener('change', function () { setRenderer(el.renderer.value, true); });
         el.settingsClose.addEventListener('click', function () { el.settings.close(); });
         el.calibrateBtn.addEventListener('click', openCalibration);
         el.deleteBtn.addEventListener('click', deleteCurrentProfile);

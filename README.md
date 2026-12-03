@@ -46,6 +46,16 @@ Le préréglage par défaut (rouge/cyan **Dubois**) est un bon compromis, mais i
 
 Le préréglage **Rouge/cyan anti-fantôme** vise les lunettes dont la lentille rouge laisse passer du vert et du bleu de l'écran (cas fréquent avec des lunettes en carton devant un écran LCD, où le « rouge fantôme » domine). Ses coefficients viennent d'un calcul qui minimise la dérive de teinte sous un plafond de fuite, avec des fuites mesurées sur un jeu de lunettes (environ 16 % du vert et 7 % du bleu à travers la lentille rouge, très peu de rouge à travers la cyan) : le rouge de l'œil gauche reprend la luminance de la vue gauche avec des noirs légèrement relevés, et le vert de l'œil droit est reconstruit surtout avec le rouge et le bleu de la vue droite. Les couleurs sont moins fidèles que Dubois (dominante légèrement chaude ou froide selon la scène) mais le fantôme est nettement réduit. Ce n'est pas le préréglage par défaut.
 
+### Rendu SVG ou canvas
+
+**Réglages ▸ Rendu des anaglyphes** (visible pour les modes anaglyphes) choisit entre deux moteurs, mémorisés dans le navigateur :
+
+- **SVG** (par défaut) : un filtre du navigateur applique les matrices, rapide et utilisable aussi pour les vidéos ;
+- **Canvas** : chaque vue est dessinée à la taille de l'écran (limitée à 4 Mpx, puis agrandie), puis mélangée pixel par pixel en JavaScript (environ 0,1 à 0,2 s en 1080p ; le changement de réglage de couleur ne refait que le mélange). Les matrices donnent les mêmes pixels qu'en SVG. Ce moteur permet des préréglages que le filtre ne sait pas faire, comme **Rouge/cyan adaptatif** : le rouge de l'œil gauche reprend la luminance de la vue gauche, et le vert et le bleu de l'œil droit sont atténués, en lumière linéaire, seulement là où leur fuite à travers la lentille rouge dépasserait 30 % de la luminosité du rouge (sans descendre sous 30 % de l'image d'origine, avec un lissage de 3 px).
+
+Chaque rendu a son propre préréglage choisi, et la liste des préréglages change (celui-ci n'existe qu'en canvas). Les réglages personnels fonctionnent avec les deux. Les vidéos restent en SVG, même quand le canvas est choisi.
+
+
 Dans **Réglages ▸ Calibrer à partir de ce réglage…**, vous indiquez la **couleur de chaque lentille** (la teinte que prend un carré blanc vu à travers elle) avec deux sélecteurs de couleur. Les valeurs de départ sont celles de lunettes en carton (rouge/cyan, vert/magenta, ambre/bleu). Le programme calcule alors les matrices par moindres carrés dans l'espace XYZ, comme la méthode de Dubois, mais avec vos lentilles à la place de spectres mesurés : une lentille qui laisse passer un peu de l'autre couleur est compensée. Un motif de test envoie un carré clair à un seul œil ; vous le regardez avec l'autre œil et ajustez jusqu'à ce qu'il disparaisse :
 
 - **Couleurs des lentilles** : ajouter à une lentille un peu de la teinte de l'autre augmente la correction du fantôme ;
@@ -57,7 +67,7 @@ Le réglage est nommé, enregistré dans le navigateur (`localStorage`) et propo
 
 Limites : les matrices sont appliquées aux valeurs sRGB telles quelles (Dubois les conçoit pour de la lumière linéaire). Le filtre SVG en espace linéaire écraserait les ombres, car ses résultats intermédiaires tiennent sur 8 bits (mesuré : 4 niveaux distincts au lieu de 28 dans les ombres). Le calibrage reste perceptuel et ne remplace pas une mesure au spectromètre.
 
-La photo entière est dessinée une fois, un seul filtre SVG décale la vue droite sur la vue gauche et applique les matrices : chaque œil est écrêté seul puis additionné (Dubois), ou, avec la soustraction entre les yeux, les parties négatives sont retranchées avant l'unique écrêtage final. Il n'y a ni canvas ni mode de fusion CSS.
+La photo entière est dessinée une fois, un seul filtre SVG décale la vue droite sur la vue gauche et applique les matrices : chaque œil est écrêté seul puis additionné (Dubois), ou, avec la soustraction entre les yeux, les parties négatives sont retranchées avant l'unique écrêtage final. Il n'y a pas de mode de fusion CSS ; le canvas n'est utilisé que si on le demande (voir ci-dessous).
 
 ## Périodes, sélection et diaporamas
 

@@ -131,6 +131,18 @@
             left: [0.8126, 0.4971, 0.3155, 0, 0.044, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
             right: [0, 0, 0, 0, 0, 0.45, 0.89, 0.03, 0, 0, 0.48, 0, 0.99, 0, 0, 0, 0, 0, 1, 0]
         },
+        // Rendu canvas uniquement. Rouge de l'œil gauche = luminance de la vue gauche (noirs à 0,04) ;
+        // vert et bleu de l'œil droit = ceux de la vue droite, mais atténués pixel par pixel, en lumière
+        // linéaire, pour que la fuite à travers la lentille rouge (fG, fB : part de luminosité qui passe)
+        // ne dépasse pas « ceiling » fois la luminosité du rouge. « floor » garde au moins cette part de
+        // l'image droite ; « blur » (px) lisse le facteur pour ne pas y recopier la texture de l'autre vue.
+        'rc-adaptive': {
+            family: 'rc',
+            canvasOnly: true,
+            adaptive: { fG: 0.16, fB: 0.07, ceiling: 0.3, floor: 0.3, blur: 3 },
+            left: [0.28704, 0.56352, 0.10944, 0, 0.04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0], // 0,96 × luminance + 0,04
+            right: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]
+        },
         'gm-color': {
             family: 'gm',
             left: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
@@ -157,7 +169,15 @@
 
     /** Familles d'anaglyphes = modes d'affichage « ana-<famille> ». */
     var FAMILIES = ['rc', 'gm', 'ab'];
-    var PRESET_IDS = ['rc-dubois', 'rc-color', 'rc-gray', 'rc-anti', 'gm-color', 'ab-color'];
+    var PRESET_IDS = ['rc-dubois', 'rc-color', 'rc-gray', 'rc-anti', 'rc-adaptive', 'gm-color', 'ab-color'];
+    var RENDERERS = ['svg', 'canvas'];
+
+    /** Préréglages proposés pour une famille et un rendu (certains n'existent qu'en canvas). */
+    function presetsFor(family, renderer) {
+        return PRESET_IDS.filter(function (id) {
+            return BASES[id].family === family && (renderer === 'canvas' || !BASES[id].canvasOnly);
+        });
+    }
     var DEFAULT_PRESET = { rc: 'rc-dubois', gm: 'gm-color', ab: 'ab-color' };
 
     var CONVERGE_MAX = 0.06; // ± 6 % de la largeur d'une vue
@@ -408,6 +428,96 @@
         return out;
     }
 
+    var Y_R = 0.2126, Y_G = 0.7152, Y_B = 0.0722;
+    var LIN8 = null;
+    var SRGB4K = null;
+
+    function tables() {
+        if (LIN8) { return; }
+        LIN8 = new Float32Array(256);
+        for (var i = 0; i < 256; i++) {
+            var c = i / 255;
+            LIN8[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        }
+        SRGB4K = new Uint8ClampedArray(4096);
+        for (var j = 0; j < 4096; j++) {
+            var l = j / 4095;
+            SRGB4K[j] = Math.round((l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055) * 255);
+        }
+    }
+
+    /** Moyenne glissante (carré de côté 2r+1, bords prolongés), séparable. */
+    function boxBlur(src, w, h, r) {
+        var tmp = new Float32Array(src.length);
+        var dst = new Float32Array(src.length);
+        var d = 2 * r + 1;
+        var x, y, k, sum, base;
+        for (y = 0; y < h; y++) {
+            base = y * w;
+            sum = 0;
+            for (k = -r; k <= r; k++) { sum += src[base + clamp(k, 0, w - 1)]; }
+            for (x = 0; x < w; x++) {
+                tmp[base + x] = sum / d;
+                sum += src[base + Math.min(x + r + 1, w - 1)] - src[base + Math.max(x - r, 0)];
+            }
+        }
+        for (x = 0; x < w; x++) {
+            sum = 0;
+            for (k = -r; k <= r; k++) { sum += tmp[clamp(k, 0, h - 1) * w + x]; }
+            for (y = 0; y < h; y++) {
+                dst[y * w + x] = sum / d;
+                sum += tmp[Math.min(y + r + 1, h - 1) * w + x] - tmp[Math.max(y - r, 0) * w + x];
+            }
+        }
+        return dst;
+    }
+
+    /** Atténue vert et bleu (lumière linéaire) là où leur fuite dépasserait ceiling × la luminosité du rouge. */
+    function limitLeak(out, w, h, ad) {
+        tables();
+        var n = w * h;
+        var s = new Float32Array(n);
+        var i, p;
+        for (i = 0, p = 0; i < n; i++, p += 4) {
+            var pass = Y_R * LIN8[out[p]];
+            var leak = Y_G * ad.fG * LIN8[out[p + 1]] + Y_B * ad.fB * LIN8[out[p + 2]];
+            s[i] = leak > 1e-6 ? clamp(ad.ceiling * pass / leak, ad.floor, 1) : 1;
+        }
+        if (ad.blur > 0) { s = boxBlur(s, w, h, ad.blur); }
+        for (i = 0, p = 0; i < n; i++, p += 4) {
+            if (s[i] < 0.999) {
+                out[p + 1] = SRGB4K[Math.round(LIN8[out[p + 1]] * s[i] * 4095)];
+                out[p + 2] = SRGB4K[Math.round(LIN8[out[p + 2]] * s[i] * 4095)];
+            }
+        }
+    }
+
+    /**
+     * Rendu canvas : mêmes matrices que le filtre SVG (écrêtage de chaque œil puis somme, ou somme
+     * exacte avec « cancel »), sur deux tampons RGBA de même taille, plus l'éventuel limiteur de fuite
+     * adaptatif d'un préréglage canvas. Renvoie un Uint8ClampedArray RGBA opaque.
+     */
+    function mixBuffers(left, right, matrices, cancel, adaptive, w, h, out) {
+        var n = w * h;
+        out = out || new Uint8ClampedArray(4 * n);
+        var ml = matrices.left;
+        var mr = matrices.right;
+        for (var i = 0, p = 0; i < n; i++, p += 4) {
+            var lr = left[p] / 255, lg = left[p + 1] / 255, lb = left[p + 2] / 255;
+            var rr = right[p] / 255, rg = right[p + 1] / 255, rb = right[p + 2] / 255;
+            for (var row = 0; row < 3; row++) {
+                var o = row * 5;
+                var a = ml[o] * lr + ml[o + 1] * lg + ml[o + 2] * lb + ml[o + 4];
+                var b = mr[o] * rr + mr[o + 1] * rg + mr[o + 2] * rb + mr[o + 4];
+                var v = cancel ? a + b : clamp(a, 0, 1) + clamp(b, 0, 1);
+                out[p + row] = Math.round(clamp(v, 0, 1) * 255);
+            }
+            out[p + 3] = 255;
+        }
+        if (adaptive) { limitLeak(out, w, h, adaptive); }
+        return out;
+    }
+
     /**
      * Géométrie du rendu anaglyphe en un seul filtre : la photo entière est dessinée à l'échelle
      * (image), le filtre décale la vue droite sur la vue gauche (shift), la sortie est rognée à
@@ -476,6 +586,9 @@
         splitHalf: splitHalf,
         mixPixel: mixPixel,
         mixPixelFiltered: mixPixelFiltered,
+        mixBuffers: mixBuffers,
+        presetsFor: presetsFor,
+        RENDERERS: RENDERERS,
         anaglyphGeometry: anaglyphGeometry,
         INTERVALS: INTERVALS,
         DEFAULT_INTERVAL_INDEX: DEFAULT_INTERVAL_INDEX,

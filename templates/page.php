@@ -274,6 +274,17 @@ foreach ($modes as $displayMode) {
         </div>
         <label class="panel__check"><input type="checkbox" id="settings-swap"> <?= $e($t['swap']) ?></label>
 
+        <div id="settings-renderer-box" class="panel__box" hidden>
+            <div class="panel__row">
+                <label for="settings-renderer"><?= $e($t['renderer']) ?></label>
+                <select id="settings-renderer">
+                    <option value="svg"><?= $e($t['renderer_svg']) ?></option>
+                    <option value="canvas"><?= $e($t['renderer_canvas']) ?></option>
+                </select>
+            </div>
+            <p class="panel__hint"><?= $e($t['renderer_hint']) ?></p>
+        </div>
+
         <fieldset id="settings-converge-box" class="panel__box" hidden>
             <legend><?= $e($t['converge']) ?></legend>
             <div class="calib__row">

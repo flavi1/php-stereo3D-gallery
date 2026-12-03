@@ -320,3 +320,54 @@ test('rc-anti : rouge relevé à gauche, vert et bleu reconstruits à droite, au
     assert.ok(white(0, m.left) > 0.99);
     assert.ok(white(1, m.right) > 0.99 && white(2, m.right) > 0.99);
 });
+
+test('mixBuffers : mêmes pixels que mixPixel, avec et sans soustraction', () => {
+    const colors = [[200, 100, 50], [30, 120, 220], [255, 255, 255], [0, 0, 0], [128, 128, 128]];
+    for (const id of ['rc-dubois', 'rc-color', 'rc-gray', 'rc-anti']) {
+        for (const cancel of [false, true]) {
+            const m = L.buildMatrices({ ...L.presetProfile(id), cancel });
+            const left = new Uint8ClampedArray(colors.flatMap((c) => [...c, 255]));
+            const right = new Uint8ClampedArray([...colors].reverse().flatMap((c) => [...c, 255]));
+            const out = L.mixBuffers(left, right, m, cancel, null, colors.length, 1);
+            colors.forEach((c, i) => {
+                const r = colors[colors.length - 1 - i];
+                const ref = L.mixPixel(m, c.map((v) => v / 255), r.map((v) => v / 255), cancel).map((v) => Math.round(v * 255));
+                assert.deepEqual([out[4 * i], out[4 * i + 1], out[4 * i + 2]], ref, `${id} cancel=${cancel} pixel ${i}`);
+                assert.equal(out[4 * i + 3], 255);
+            });
+        }
+    }
+});
+
+test('limiteur de fuite adaptatif : respecte le plafond, garde le plancher, ne touche pas au rouge', () => {
+    const ad = L.BASES['rc-adaptive'].adaptive;
+    const m = L.buildMatrices(L.presetProfile('rc-adaptive'));
+    const lin = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+    const dark = [20, 20, 20], bright = [230, 230, 230], green = [30, 200, 60];
+    const mk = (l, r) => L.mixBuffers(new Uint8ClampedArray([...l, 255]), new Uint8ClampedArray([...r, 255]), m, false, null, 1, 1);
+    const lim = (l, r) => L.mixBuffers(new Uint8ClampedArray([...l, 255]), new Uint8ClampedArray([...r, 255]), m, false, ad, 1, 1);
+    // le rouge n'est jamais modifié, seulement vert et bleu
+    for (const [l, r] of [[dark, green], [bright, green], [green, bright]]) {
+        assert.equal(lim(l, r)[0], mk(l, r)[0]);
+        assert.ok(lim(l, r)[1] <= mk(l, r)[1] && lim(l, r)[2] <= mk(l, r)[2]);
+    }
+    // vue gauche claire : peu ou pas d'atténuation ; vue gauche sombre : atténuation, mais jamais sous le plancher
+    const a = lim(bright, green); const b = lim(dark, green); const raw = mk(dark, green);
+    assert.ok(a[1] >= lin(0) && a[1] > b[1]);
+    assert.ok(lin(b[1]) >= ad.floor * lin(raw[1]) - 1e-3, 'plancher');
+    // rapport fuite / signal : au plus le plafond (hors plancher)
+    const leak = (px) => 0.7152 * ad.fG * lin(px[1]) + 0.0722 * ad.fB * lin(px[2]);
+    const pass = (px) => 0.2126 * lin(px[0]);
+    const mid = lim([200, 200, 200], [200, 200, 200]); // fuite brute 0,54 : le plafond s'applique, le plancher non
+    assert.ok(leak(mid) / pass(mid) <= ad.ceiling + 0.02, `fuite/signal ${leak(mid) / pass(mid)}`);
+});
+
+test('le flou du limiteur ne change pas une image uniforme', () => {
+    const ad = L.BASES['rc-adaptive'].adaptive;
+    const m = L.buildMatrices(L.presetProfile('rc-adaptive'));
+    const n = 7 * 5;
+    const l = new Uint8ClampedArray(4 * n); const r = new Uint8ClampedArray(4 * n);
+    for (let i = 0; i < n; i++) { l.set([90, 90, 90, 255], 4 * i); r.set([180, 200, 160, 255], 4 * i); }
+    const out = L.mixBuffers(l, r, m, false, ad, 7, 5);
+    for (let i = 1; i < n; i++) { assert.deepEqual(Array.from(out.slice(4 * i, 4 * i + 4)), Array.from(out.slice(0, 4))); }
+});
