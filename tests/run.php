@@ -669,7 +669,7 @@ makeImage("$root/evil/</script><script>alert(2)</script>.png", 40, 20, 'png');
 $r = App::respond(['dir' => 'evil'], $server, $root, $opts);
 same(200, $r->status, 'dossier hostile servi');
 check(!str_contains($r->body, '<img src=x') && !str_contains($r->body, '<script>alert'), 'aucune balise injectée dans le HTML');
-check(substr_count($r->body, '</script>') === 5, 'le JSON embarqué ne peut pas fermer la balise <script>');
+check(substr_count($r->body, '</script>') === 6, 'le JSON embarqué ne peut pas fermer la balise <script>');
 preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', $r->body, $m);
 check(is_array(json_decode($m[1], true)), 'JSON embarqué valide malgré les noms hostiles');
 

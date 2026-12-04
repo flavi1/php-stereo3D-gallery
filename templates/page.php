@@ -25,6 +25,7 @@ foreach ($modes as $displayMode) {
 <link rel="icon" href="?asset=favicon.svg&amp;v=<?= $assetVersion('favicon.svg') ?>" type="image/svg+xml">
 <link rel="stylesheet" href="?asset=viewer.css&amp;v=<?= $assetVersion('viewer.css') ?>">
 <script src="?asset=stereo-layout.js&amp;v=<?= $assetVersion('stereo-layout.js') ?>" defer></script>
+<script src="?asset=stereo-enhance.js&amp;v=<?= $assetVersion('stereo-enhance.js') ?>" defer></script>
 <script src="?asset=viewer.js&amp;v=<?= $assetVersion('viewer.js') ?>" defer></script>
 <script src="?asset=selection.js&amp;v=<?= $assetVersion('selection.js') ?>" defer></script>
 <script src="?asset=lang.js&amp;v=<?= $assetVersion('lang.js') ?>" defer></script>
@@ -274,6 +275,8 @@ foreach ($modes as $displayMode) {
             </select>
         </div>
         <label class="panel__check"><input type="checkbox" id="settings-swap"> <?= $e($t['swap']) ?></label>
+        <label class="panel__check"><input type="checkbox" id="settings-enhance" aria-describedby="settings-enhance-hint"> <?= $e($t['enhance']) ?></label>
+        <p id="settings-enhance-hint" class="panel__hint"><?= $e($t['enhance_hint']) ?></p>
 
         <div id="settings-renderer-box" class="panel__box" hidden>
             <div class="panel__row">

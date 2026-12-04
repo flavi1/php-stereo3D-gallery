@@ -209,5 +209,9 @@
  "converge_reset": "Đặt về 0",
  "converge_hint": "Với ảnh chụp bằng hai ống kính song song, chủ thể thường có viền đỏ và viền lục lam. Kéo thanh trượt (hoặc phím [ và ]) cho đến khi chủ thể chính gần như không còn viền màu: lúc đó nó nằm ở độ sâu của màn hình. Phần mép không chồng nhau sẽ bị cắt.",
  "js.converge_set": "Hội tụ: {value}",
- "loading": "Đang tải ảnh…"
+ "loading": "Đang tải ảnh…",
+ "enhance": "Cải thiện ảnh (máy ảnh 3D cũ)",
+ "enhance_hint": "Áp dụng khi hiển thị, không sửa tệp: cân bằng hai mắt, điểm đen và trắng, màu sắc và độ nét. Tải chậm hơn một chút.",
+ "js.enhance_on": "Đã bật cải thiện ảnh",
+ "js.enhance_off": "Đã tắt cải thiện ảnh"
 }

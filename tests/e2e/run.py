@@ -130,6 +130,32 @@ def run_loading_checks(browser, c: Checker, args, base: str) -> None:
     page.close()
 
 
+def run_enhance_checks(browser, c: Checker, args, base: str) -> None:
+    print("Amélioration à l'affichage")
+    page = browser.new_page(viewport=VIEW, locale="fr-FR")
+    page.goto(f"{base}?dir={args.dir}")
+    page.click("a.thumb >> nth=0")
+    page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    hrefs = "() => Array.from(document.querySelectorAll('#viewer-svg image')).map(i => i.getAttribute('href') || '')"
+    c.check(not any(h.startswith("blob:") for h in page.evaluate(hrefs)), "amélioration : désactivée par défaut, image d'origine")
+    open_settings(page)
+    c.check(not page.is_checked("#settings-enhance"), "amélioration : case décochée par défaut")
+    page.check("#settings-enhance")
+    close_settings(page)
+    page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy') && Array.from(document.querySelectorAll('#viewer-svg image')).some(i => (i.getAttribute('href') || '').startsWith('blob:'))")
+    c.check(True, "amélioration : l'image corrigée remplace l'originale (URL blob, fichier intact)")
+    c.check(page.evaluate("() => JSON.parse(localStorage.getItem('stereo3d-gallery')).enhance") is True, "amélioration : choix mémorisé")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    c.check(any(h.startswith("blob:") for h in page.evaluate(hrefs)), "amélioration : appliquée aussi à la photo suivante")
+    open_settings(page)
+    page.uncheck("#settings-enhance")
+    close_settings(page)
+    page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    c.check(not any(h.startswith("blob:") for h in page.evaluate(hrefs)), "amélioration : décochée, retour à l'image d'origine")
+    page.close()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--chrome", default=os.environ.get("E2E_CHROME", shutil.which("google-chrome") or shutil.which("chromium") or ""))
@@ -172,6 +198,7 @@ def main() -> int:
             run_selection_checks(browser, c, args, base, gallery, tmp, env)
             run_video_checks(browser, c, args, base)
             run_loading_checks(browser, c, args, base)
+            run_enhance_checks(browser, c, args, base)
             run_language_checks(browser, c, args, base)
             browser.close()
     finally:

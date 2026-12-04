@@ -24,6 +24,7 @@ final class App
     private const ASSETS = [
         'viewer.js' => 'application/javascript; charset=utf-8',
         'stereo-layout.js' => 'application/javascript; charset=utf-8',
+        'stereo-enhance.js' => 'application/javascript; charset=utf-8',
         'viewer.css' => 'text/css; charset=utf-8',
         'selection.js' => 'application/javascript; charset=utf-8',
         'lang.js' => 'application/javascript; charset=utf-8',
@@ -700,7 +701,7 @@ final class App
         return [
             'X-Content-Type-Options' => 'nosniff',
             'Referrer-Policy' => 'same-origin',
-            'Content-Security-Policy' => "default-src 'none'; img-src 'self'; script-src 'self'; "
+            'Content-Security-Policy' => "default-src 'none'; img-src 'self' blob:; script-src 'self'; "
                 . "style-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
                 . ($html ? "form-action 'self'; connect-src 'self'; media-src 'self'" . ($mediaOrigins === [] ? '' : ' ' . implode(' ', $mediaOrigins)) : "form-action 'none'"),
         ];

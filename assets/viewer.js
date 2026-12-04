@@ -43,7 +43,7 @@
         faster: $('viewer-faster'), interval: $('viewer-interval'),
         vplay: $('viewer-vplay'), vplayIcon: $('viewer-vplay-icon'), seek: $('viewer-seek'), vtime: $('viewer-time'),
         live: $('viewer-live'), status: $('viewer-status'),
-        settings: $('settings'), mode: $('settings-mode'), swap: $('settings-swap'), rendererBox: $('settings-renderer-box'), renderer: $('settings-renderer'), convergeBox: $('settings-converge-box'), converge: $('settings-converge'),
+        settings: $('settings'), mode: $('settings-mode'), swap: $('settings-swap'), enhance: $('settings-enhance'), rendererBox: $('settings-renderer-box'), renderer: $('settings-renderer'), convergeBox: $('settings-converge-box'), converge: $('settings-converge'),
         convergeValue: $('settings-converge-value'), convergeReset: $('settings-converge-reset'),
         profileBox: $('settings-profile-box'), profile: $('settings-profile'),
         calibrateBtn: $('settings-calibrate'), deleteBtn: $('settings-delete'),
@@ -65,6 +65,7 @@
         index: 0,
         mode: '2d',
         swap: false,
+        enhance: false,      // amélioration à l'affichage (stereo-enhance.js), jamais écrite dans les fichiers
         converge: DEFAULT_CONVERGE, // décalage de la vue droite (anaglyphes), fraction de la largeur d'une vue
         intervalIndex: L.DEFAULT_INTERVAL_INDEX,
         renderer: 'svg',     // rendu des anaglyphes de photos : 'svg' (filtre) ou 'canvas' (calcul par pixel)
@@ -93,6 +94,7 @@
             var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
             if (saved.mode && modeLabels[saved.mode]) { state.mode = saved.mode; }
             state.swap = !!saved.swap;
+            state.enhance = !!saved.enhance;
             if (L.RENDERERS.indexOf(saved.renderer) >= 0) { state.renderer = saved.renderer; }
             if (typeof saved.converge === 'number' && isFinite(saved.converge)) {
                 state.converge = Math.max(-L.CONVERGE_MAX, Math.min(L.CONVERGE_MAX, saved.converge));
@@ -126,7 +128,7 @@
     function savePrefs() {
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                mode: state.mode, swap: state.swap, renderer: state.renderer, converge: state.converge, intervalIndex: state.intervalIndex,
+                mode: state.mode, swap: state.swap, enhance: state.enhance, renderer: state.renderer, converge: state.converge, intervalIndex: state.intervalIndex,
                 profile: state.profile, profileCanvas: state.profileCanvas
             }));
         } catch (e) { /* ignoré */ }
@@ -327,7 +329,7 @@
         var scale = Math.min(dpr, Math.sqrt(MAX_CANVAS_PIXELS / (g.clip.w * g.clip.h)));
         var cw = Math.max(1, Math.round(g.clip.w * scale));
         var ch = Math.max(1, Math.round(g.clip.h * scale));
-        var key = [cur.photo.url, cw, ch, g.image.x, g.image.y, g.image.w, g.image.h, g.shift.dx, g.shift.dy, g.clip.x, g.clip.y].join('|');
+        var key = [cur.src || cur.photo.url, cw, ch, g.image.x, g.image.y, g.image.w, g.image.h, g.shift.dx, g.shift.dy, g.clip.x, g.clip.y].join('|');
         if (cnv.key !== key) {
             [['eyeL', 0, 0, 'left'], ['eyeR', g.shift.dx, g.shift.dy, 'right']].forEach(function (e) {
                 var c = cnv[e[0]] || (cnv[e[0]] = document.createElement('canvas'));
@@ -427,7 +429,7 @@
             }
             eyes[side].fo.setAttribute('display', 'none');
             image.removeAttribute('display');
-            image.setAttribute('href', entry.photo.url);
+            image.setAttribute('href', entry.src || entry.photo.url);
             image.setAttribute('width', entry.w);
             image.setAttribute('height', entry.h);
         });
@@ -437,7 +439,7 @@
         } else {
             ana.fo.setAttribute('display', 'none');
             ana.image.removeAttribute('display');
-            ana.image.setAttribute('href', entry.photo.url);
+            ana.image.setAttribute('href', entry.src || entry.photo.url);
         }
     }
 
@@ -569,6 +571,41 @@
 
     // ---------------------------------------------------------------- chargement des photos
 
+    function releaseEntry(entry) {
+        if (entry && entry.blob) { try { URL.revokeObjectURL(entry.blob); } catch (e) { /* ignoré */ } }
+    }
+
+    function flushCache() {
+        cache.forEach(releaseEntry);
+        cache.clear();
+    }
+
+    // Amélioration à l'affichage : l'image corrigée remplace l'originale dans l'entrée (le fichier reste intact).
+    function enhanceEntry(entry) {
+        var E = window.Stereo3DEnhance;
+        return new Promise(function (resolve) {
+            if (!E || entry.w * entry.h > E.MAX_PIXELS) { resolve(entry); return; }
+            try {
+                var c = document.createElement('canvas');
+                c.width = entry.w; c.height = entry.h;
+                var ctx = c.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(entry.img, 0, 0);
+                var data = ctx.getImageData(0, 0, entry.w, entry.h);
+                var done = E.enhance(data.data, entry.w, entry.h, entry.photo.layout, E.parseRecipe(entry.photo.enhance) || E.DEFAULT_RECIPE);
+                if (!done.length) { resolve(entry); return; }
+                ctx.putImageData(data, 0, 0);
+                c.toBlob(function (blob) {
+                    if (!blob) { resolve(entry); return; }
+                    var url = URL.createObjectURL(blob);
+                    var img = new Image();
+                    img.onload = function () { resolve({ photo: entry.photo, kind: 'image', img: img, w: entry.w, h: entry.h, src: url, blob: url }); };
+                    img.onerror = function () { URL.revokeObjectURL(url); resolve(entry); };
+                    img.src = url;
+                }, 'image/jpeg', 0.95);
+            } catch (e) { resolve(entry); }
+        });
+    }
+
     var loading = new Map(); // index -> chargement d'image en cours
 
     function load(index) {
@@ -581,7 +618,9 @@
         function remember(entry) {
             cache.set(index, entry);
             while (cache.size > CACHE_SIZE) {
-                cache.delete(cache.keys().next().value);
+                var oldest = cache.keys().next().value;
+                releaseEntry(cache.get(oldest));
+                cache.delete(oldest);
             }
             return entry;
         }
@@ -607,8 +646,9 @@
         job.promise = new Promise(function (resolve, reject) {
             job.reject = reject;
             img.onload = function () {
-                loading.delete(index);
-                resolve(remember({ photo: photos[index], kind: 'image', img: img, w: img.naturalWidth, h: img.naturalHeight }));
+                var entry = { photo: photos[index], kind: 'image', img: img, w: img.naturalWidth, h: img.naturalHeight, src: photos[index].url };
+                var ready = state.enhance ? enhanceEntry(entry) : Promise.resolve(entry);
+                ready.then(function (e) { loading.delete(index); resolve(remember(e)); });
             };
             img.onerror = function () { loading.delete(index); reject(new Error('load')); };
             img.src = photos[index].url;
@@ -969,6 +1009,7 @@
         }
         setMode(state.mode, false);
         el.swap.checked = state.swap;
+        el.enhance.checked = state.enhance;
         updateInterval();
         updatePlayButton();
         wake(kind || 'keyboard'); // à l'ouverture, les contrôles sont visibles pendant 5 s
@@ -1083,6 +1124,7 @@
         if (state.playing) { setPlaying(false, false); } // pas de changement de photo derrière la boîte
         el.mode.value = state.mode;
         el.swap.checked = state.swap;
+        el.enhance.checked = state.enhance;
         syncProfileBox();
         el.settingsMessage.textContent = '';
         el.settings.showModal();
@@ -1329,6 +1371,14 @@
             render();
             savePrefs();
             say(el.settingsStatus, state.swap ? t.swap_on : t.swap_off);
+        });
+        el.enhance.addEventListener('change', function () {
+            state.enhance = el.enhance.checked;
+            savePrefs();
+            cancelLoadsExcept(-1);
+            flushCache();
+            if (isOpen()) { show(state.index, false); }
+            say(el.settingsStatus, state.enhance ? t.enhance_on : t.enhance_off);
         });
         el.converge.addEventListener('input', function () { setConverge(el.converge.value * CONVERGE_STEP, false); });
         el.convergeReset.addEventListener('click', function () { setConverge(DEFAULT_CONVERGE, false); });
