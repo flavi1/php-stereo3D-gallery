@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -109,6 +110,26 @@ class Checker:
             self.failures.append(label)
 
 
+def run_loading_checks(browser, c: Checker, args, base: str) -> None:
+    print("Chargement d'une photo")
+    page = browser.new_page(viewport=VIEW, locale="fr-FR")
+    held = []
+    page.route(lambda u: re.search(r"\.(png|jpe?g)(\?|$)", u) is not None and "thumb" not in u, lambda route: held.append(route))
+    page.goto(f"{base}?dir={args.dir}")
+    page.click("a.thumb >> nth=0")
+    c.check(page.is_visible("#viewer-loading") and page.get_attribute("#viewer-stage", "aria-busy") == "true", "photo non chargée : animation de chargement affichée")
+    c.check(page.evaluate("document.getElementById('viewer-svg').getAttribute('display')") == "none", "photo non chargée : aucune photo affichée derrière l'animation")
+    page.unroute_all()
+    for r in held:
+        try:
+            r.continue_()
+        except Exception:
+            pass
+    page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    c.check(not page.is_visible("#viewer-loading") and page.evaluate("document.getElementById('viewer-svg').getAttribute('display')") is None, "photo chargée : animation retirée, image affichée")
+    page.close()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--chrome", default=os.environ.get("E2E_CHROME", shutil.which("google-chrome") or shutil.which("chromium") or ""))
@@ -150,6 +171,7 @@ def main() -> int:
             page.close()
             run_selection_checks(browser, c, args, base, gallery, tmp, env)
             run_video_checks(browser, c, args, base)
+            run_loading_checks(browser, c, args, base)
             run_language_checks(browser, c, args, base)
             browser.close()
     finally:
@@ -312,6 +334,12 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     c.check(abs(L["w"] / L["h"] - 16 / 9) < 0.02 and abs(R["x"] - 640) < 1, "côte à côte sans déformation (16/9 par œil)")
     shot("mode-parallel")
 
+    set_mode(page, "ana-rc")
+    open_settings(page)
+    c.check(page.get_attribute("#settings-converge", "aria-valuetext") == "+2,3 %", f"convergence : 2,3 % par défaut ({page.get_attribute('#settings-converge', 'aria-valuetext')})")
+    page.eval_on_selector("#settings-converge", "e => { e.value = 0; e.dispatchEvent(new Event('input', {bubbles: true})); }")
+    close_settings(page)  # les contrôles de position ci-dessous partent de 0 %
+
     for mode in ("ana-rc", "ana-gm", "ana-ab"):
         set_mode(page, mode)
         info = ana_info(page)
@@ -330,7 +358,8 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     c.check(abs(info["dx"] - (base_dx + 26)) < 2 and abs(info["clipW"] - (1278 - 26)) < 2, f"convergence +2 % : vue droite décalée de 26 px et zone rognée ({info['dx']:.0f}, {info['clipW']:.0f})")
     c.check(page.evaluate("JSON.parse(localStorage.getItem('stereo3d-gallery')).converge") > 0.019, "convergence mémorisée")
     page.click("#settings-converge-reset")
-    c.check(abs(ana_info(page)["dx"] - base_dx) < 1, "convergence : remise à zéro")
+    c.check(abs(ana_info(page)["dx"] - (base_dx + 29.4)) < 2 and page.get_attribute("#settings-converge", "aria-valuetext") == "+2,3 %", "convergence : le bouton revient à 2,3 %")
+    page.eval_on_selector("#settings-converge", "e => { e.value = 0; e.dispatchEvent(new Event('input', {bubbles: true})); }")
     page.select_option("#settings-mode", "sbs")
     c.check(not page.is_visible("#settings-converge-box"), "convergence : masquée hors anaglyphe")
     page.select_option("#settings-mode", "ana-ab")
@@ -434,6 +463,14 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     page.keyboard.press("Tab")
     page.clock.run_for(6000)
     c.check(not page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')"), "le focus clavier garde les contrôles visibles")
+    page.mouse.click(640, 360)
+    c.check(page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')"), "clic sur l'image : contrôles masqués aussitôt")
+    c.check(page.evaluate("document.activeElement.id") == "viewer", "clic sur l'image : le focus revient à la visionneuse")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowLeft")
+    c.check(page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')"), "les flèches ne révèlent pas les contrôles")
+    page.keyboard.press("Tab")
+    c.check(not page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')"), "Tab révèle les contrôles")
 
     print("Focus piégé dans la visionneuse")
     page.focus("#viewer-close")

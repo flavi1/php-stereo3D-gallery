@@ -109,6 +109,17 @@ html.has-viewer { overflow: hidden; }
 }
 .viewer__error[hidden] { display: none; }
 
+.viewer__loading { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.viewer__loading[hidden] { display: none; }
+.viewer__spinner {
+    width: 3.5rem; height: 3.5rem; border-radius: 50%;
+    border: .3rem solid rgba(255, 255, 255, .25); border-top-color: #fff;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .viewer__spinner { animation: viewer-spin 0.9s linear infinite; }
+}
+@keyframes viewer-spin { to { transform: rotate(360deg); } }
+
 .viewer__bar {
     position: absolute; left: 0; right: 0;
     display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem;

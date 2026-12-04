@@ -223,6 +223,7 @@ foreach ($modes as $displayMode) {
                 <title id="viewer-alt"></title>
             </svg>
             <p id="viewer-error" class="viewer__error" hidden></p>
+            <div id="viewer-loading" class="viewer__loading" role="status" hidden><span class="viewer__spinner" aria-hidden="true"></span><span class="sr-only"><?= $e($t['loading']) ?></span></div>
         </div>
 
         <div id="viewer-top" class="viewer__bar viewer__bar--top">

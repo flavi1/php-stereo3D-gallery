@@ -22,6 +22,7 @@
     var SVG_NS = 'http://www.w3.org/2000/svg';
     var IDLE_MS = 5000;
     var CACHE_SIZE = 5;
+    var DEFAULT_CONVERGE = 0.023; // mesuré sur l'appareil 3D de l'auteur : vue droite décalée de 2,3 %
     var MAX_CUSTOM_PROFILES = 30;
     var MAX_CANVAS_PIXELS = 4000000; // au-delà, le canvas est calculé en plus basse résolution puis agrandi
     var STORAGE_KEY = 'stereo3d-gallery';
@@ -34,7 +35,7 @@
 
     var $ = function (id) { return document.getElementById(id); };
     var el = {
-        stage: $('viewer-stage'), svg: $('viewer-svg'), alt: $('viewer-alt'), error: $('viewer-error'),
+        stage: $('viewer-stage'), svg: $('viewer-svg'), alt: $('viewer-alt'), error: $('viewer-error'), loading: $('viewer-loading'),
         title: $('viewer-title'), top: $('viewer-top'), bottom: $('viewer-bottom'),
         close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'), music: $('viewer-music'),
         fullscreen: $('viewer-fullscreen'), prev: $('viewer-prev'), next: $('viewer-next'),
@@ -64,7 +65,7 @@
         index: 0,
         mode: '2d',
         swap: false,
-        converge: 0,         // décalage de la vue droite (anaglyphes), fraction de la largeur d'une vue
+        converge: DEFAULT_CONVERGE, // décalage de la vue droite (anaglyphes), fraction de la largeur d'une vue
         intervalIndex: L.DEFAULT_INTERVAL_INDEX,
         renderer: 'svg',     // rendu des anaglyphes de photos : 'svg' (filtre) ou 'canvas' (calcul par pixel)
         profile: { rc: L.DEFAULT_PRESET.rc, gm: L.DEFAULT_PRESET.gm, ab: L.DEFAULT_PRESET.ab }, // id choisi par famille (rendu SVG)
@@ -568,6 +569,8 @@
 
     // ---------------------------------------------------------------- chargement des photos
 
+    var loading = new Map(); // index -> chargement d'image en cours
+
     function load(index) {
         if (cache.has(index)) {
             var hit = cache.get(index);
@@ -597,13 +600,33 @@
                 probe.src = photos[index].url;
             });
         }
-        return new Promise(function (resolve, reject) {
-            var img = new Image();
+        var pending = loading.get(index);
+        if (pending) { return pending.promise; }
+        var img = new Image();
+        var job = { img: img };
+        job.promise = new Promise(function (resolve, reject) {
+            job.reject = reject;
             img.onload = function () {
+                loading.delete(index);
                 resolve(remember({ photo: photos[index], kind: 'image', img: img, w: img.naturalWidth, h: img.naturalHeight }));
             };
-            img.onerror = function () { reject(new Error('load')); };
+            img.onerror = function () { loading.delete(index); reject(new Error('load')); };
             img.src = photos[index].url;
+        });
+        loading.set(index, job);
+        return job.promise;
+    }
+
+    // Seule la photo demandée se charge : les préchargements des voisines encore en cours sont abandonnés
+    // pour libérer le réseau (et le serveur, qui peut ne traiter qu'une requête à la fois).
+    function cancelLoadsExcept(index) {
+        loading.forEach(function (job, i) {
+            if (i === index) { return; }
+            loading.delete(i);
+            job.img.onload = job.img.onerror = null;
+            job.img.removeAttribute('src');
+            job.promise.catch(function () { /* abandonné */ });
+            job.reject(new Error('cancel'));
         });
     }
 
@@ -632,6 +655,10 @@
         el.error.hidden = true;
         resetVideos();
         state.current = null; // pas de rendu d'une ancienne vidéo pendant le chargement
+        cancelLoadsExcept(index);
+        var waiting = !cache.has(index);
+        el.loading.hidden = !waiting;
+        el.svg.setAttribute('display', waiting ? 'none' : 'inline'); // pas d'ancienne photo derrière l'animation
         updateVideoUI();
         updateHash(photo);
         el.download.href = photo.url;
@@ -639,6 +666,8 @@
         load(index).then(function (entry) {
             if (token !== state.token) { return; }
             state.current = entry;
+            el.loading.hidden = true;
+            el.svg.removeAttribute('display');
             setImage(entry);
             render();
             updateVideoUI();
@@ -649,6 +678,8 @@
             schedule();
         }, function () {
             if (token !== state.token) { return; }
+            el.loading.hidden = true;
+            el.svg.removeAttribute('display');
             el.stage.removeAttribute('aria-busy');
             el.error.textContent = t.load_error;
             el.error.hidden = false;
@@ -882,6 +913,15 @@
         idleTimer = window.setTimeout(onIdle, IDLE_MS);
     }
 
+    // Clic sur l'image : le focus revient à la visionneuse et les contrôles se masquent sans attendre.
+    function hideControlsNow() {
+        state.lastInput = 'mouse';
+        state.selectOpen = false;
+        window.clearTimeout(idleTimer);
+        if (controlsHaveFocus()) { viewer.focus(); }
+        viewer.classList.add('is-idle');
+    }
+
     function onIdle() {
         if (state.selectOpen) { wake(state.lastInput); return; }
         if (controlsHaveFocus()) {
@@ -1001,7 +1041,10 @@
         if (event.ctrlKey || event.altKey || event.metaKey) { return; }
         // Les boîtes de réglages (<dialog>) gèrent seules leur clavier, Échap compris.
         if (event.target.closest && event.target.closest('dialog')) { return; }
-        wake('keyboard');
+        // Les flèches et raccourcis ne montrent pas les contrôles (ils masqueraient le diaporama) ;
+        // Tab les révèle par le focus. On mémorise seulement que l'entrée est clavier.
+        state.lastInput = 'keyboard';
+        if (event.key === 'Tab') { wake('keyboard'); }
         var key = event.key;
         var target = event.target;
         var handled = true;
@@ -1288,7 +1331,7 @@
             say(el.settingsStatus, state.swap ? t.swap_on : t.swap_off);
         });
         el.converge.addEventListener('input', function () { setConverge(el.converge.value * CONVERGE_STEP, false); });
-        el.convergeReset.addEventListener('click', function () { setConverge(0, false); });
+        el.convergeReset.addEventListener('click', function () { setConverge(DEFAULT_CONVERGE, false); });
         el.profile.addEventListener('change', function () { setProfile(el.profile.value, true); });
         el.renderer.addEventListener('change', function () { setRenderer(el.renderer.value, true); });
         el.settingsClose.addEventListener('click', function () { el.settings.close(); });
@@ -1334,7 +1377,8 @@
         viewer.addEventListener('keydown', onKeydown);
         viewer.addEventListener('pointermove', function () { wake('mouse'); });
         viewer.addEventListener('pointerdown', function (event) {
-            wake(event.pointerType === 'touch' ? 'touch' : 'mouse');
+            if (event.pointerType !== 'touch' && el.stage.contains(event.target)) { hideControlsNow(); } // clic sur l'image : on masque
+            else { wake(event.pointerType === 'touch' ? 'touch' : 'mouse'); }
             swipe.start(event);
         });
         viewer.addEventListener('pointerup', swipe.end);

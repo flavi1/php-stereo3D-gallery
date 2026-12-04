@@ -38,7 +38,11 @@ La barre de contrôles se masque après 5 s sans mouvement de souris.
 
 ### Convergence (anaglyphes)
 
-Les photos prises avec deux objectifs parallèles mettent tout le sujet « devant » l'écran : il porte une frange rouge et une frange cyan et se fond mal. Comme dans tout logiciel d'anaglyphes, il faut caler le sujet à la profondeur de l'écran en décalant une vue par rapport à l'autre. **Réglages ▸ Convergence** (ou les touches `[` et `]`, par pas de 0,25 %, ± 6 % de la largeur d'une vue, mémorisé par le navigateur) décale la vue droite et rogne les bords sans recouvrement. On règle jusqu'à ce que le sujet principal n'ait presque plus de bord coloré.
+Les photos prises avec deux objectifs parallèles mettent tout le sujet « devant » l'écran : il porte une frange rouge et une frange cyan et se fond mal. Comme dans tout logiciel d'anaglyphes, il faut caler le sujet à la profondeur de l'écran en décalant une vue par rapport à l'autre. **Réglages ▸ Convergence** (ou les touches `[` et `]`, par pas de 0,25 %, ± 6 % de la largeur d'une vue, mémorisé par le navigateur ; **2,3 % par défaut**, le bouton de remise à zéro y revient) décale la vue droite et rogne les bords sans recouvrement. On règle jusqu'à ce que le sujet principal n'ait presque plus de bord coloré.
+
+### Chargement et contrôles
+
+La photo demandée est chargée en priorité : les préchargements des voisines sont abandonnés, et `bin/stereo3d-gallery` lance le serveur PHP avec 4 processus (`PHP_CLI_SERVER_WORKERS`) pour qu'une vignette lente ne la bloque pas. Pendant le chargement, une animation remplace la photo précédente (immobile si `prefers-reduced-motion`). Les contrôles n'apparaissent qu'au mouvement de la souris ou au focus clavier (`Tab`), jamais à une flèche ; un clic sur l'image les masque aussitôt.
 
 ### Réglage des couleurs des anaglyphes
 

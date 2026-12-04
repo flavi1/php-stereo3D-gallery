@@ -208,5 +208,6 @@
  "converge_label": "Độ lệch giữa hai hình",
  "converge_reset": "Đặt về 0",
  "converge_hint": "Với ảnh chụp bằng hai ống kính song song, chủ thể thường có viền đỏ và viền lục lam. Kéo thanh trượt (hoặc phím [ và ]) cho đến khi chủ thể chính gần như không còn viền màu: lúc đó nó nằm ở độ sâu của màn hình. Phần mép không chồng nhau sẽ bị cắt.",
- "js.converge_set": "Hội tụ: {value}"
+ "js.converge_set": "Hội tụ: {value}",
+ "loading": "Đang tải ảnh…"
 }

@@ -60,6 +60,8 @@ if (!$loopback) {
 }
 putenv('STEREO3D_ROOT=' . $real);
 putenv('STEREO3D_TITLE=' . $title);
+// Plusieurs processus : une vignette lente ne bloque plus la photo demandée (PHP 7.4+, hors Windows).
+putenv('PHP_CLI_SERVER_WORKERS=' . (getenv('PHP_CLI_SERVER_WORKERS') ?: '4'));
 $command = sprintf(
     '%s -S %s -t %s %s',
     escapeshellarg(PHP_BINARY),

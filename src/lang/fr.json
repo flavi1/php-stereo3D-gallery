@@ -208,5 +208,6 @@
  "converge_label": "Décalage des deux vues",
  "converge_reset": "Remettre à zéro",
  "converge_hint": "Pour les photos prises avec deux objectifs parallèles, le sujet a souvent une frange rouge et une frange cyan. Déplacez le curseur (ou les touches [ et ]) jusqu’à ce que le sujet principal n’ait presque plus de bord coloré : il est alors à la profondeur de l’écran. Les bords sans recouvrement sont rognés.",
- "js.converge_set": "Convergence : {value}"
+ "js.converge_set": "Convergence : {value}",
+ "loading": "Chargement de la photo…"
 }
