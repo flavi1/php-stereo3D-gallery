@@ -213,5 +213,7 @@
  "enhance": "Cải thiện ảnh (máy ảnh 3D cũ)",
  "enhance_hint": "Áp dụng khi hiển thị, không sửa tệp: cân bằng hai mắt, điểm đen và trắng, màu sắc và độ nét. Tải chậm hơn một chút.",
  "js.enhance_on": "Đã bật cải thiện ảnh",
- "js.enhance_off": "Đã tắt cải thiện ảnh"
+ "js.enhance_off": "Đã tắt cải thiện ảnh",
+ "download_enhanced": "Tải xuống bản đã cải thiện",
+ "js.download_original": "Tải xuống bản gốc"
 }

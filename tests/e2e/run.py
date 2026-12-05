@@ -145,6 +145,10 @@ def run_enhance_checks(browser, c: Checker, args, base: str) -> None:
     page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy') && Array.from(document.querySelectorAll('#viewer-svg image')).some(i => (i.getAttribute('href') || '').startsWith('blob:'))")
     c.check(True, "amélioration : l'image corrigée remplace l'originale (URL blob, fichier intact)")
     c.check(page.evaluate("() => JSON.parse(localStorage.getItem('stereo3d-gallery')).enhance") is True, "amélioration : choix mémorisé")
+    dl = page.get_attribute("#viewer-download-enhanced", "href") or ""
+    nm = page.get_attribute("#viewer-download-enhanced", "download") or ""
+    c.check(page.is_visible("#viewer-download-enhanced") and dl.startswith("blob:") and "-ameliore" in nm and nm.endswith(".jpg"), f"téléchargement : version améliorée proposée ({nm})")
+    c.check(not (page.get_attribute("#viewer-download", "href") or "").startswith("blob:") and page.inner_text("#viewer-download") == "Télécharger l'original", "téléchargement : le fichier d'origine reste proposé")
     page.keyboard.press("ArrowRight")
     page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
     c.check(any(h.startswith("blob:") for h in page.evaluate(hrefs)), "amélioration : appliquée aussi à la photo suivante")
@@ -153,6 +157,7 @@ def run_enhance_checks(browser, c: Checker, args, base: str) -> None:
     close_settings(page)
     page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
     c.check(not any(h.startswith("blob:") for h in page.evaluate(hrefs)), "amélioration : décochée, retour à l'image d'origine")
+    c.check(not page.is_visible("#viewer-download-enhanced") and page.inner_text("#viewer-download") == "Télécharger", "téléchargement : version améliorée masquée sans amélioration")
     page.close()
 
 

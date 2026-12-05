@@ -213,5 +213,7 @@
  "enhance": "Enhance photos (older 3D camera)",
  "enhance_hint": "Applied at display time, files are never modified: balance of the two eyes, black and white points, colour and sharpness. Slightly slower to load.",
  "js.enhance_on": "Enhancement on",
- "js.enhance_off": "Enhancement off"
+ "js.enhance_off": "Enhancement off",
+ "download_enhanced": "Download the enhanced version",
+ "js.download_original": "Download the original"
 }

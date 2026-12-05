@@ -42,7 +42,7 @@ Les photos prises avec deux objectifs parallèles mettent tout le sujet « devan
 
 ### Amélioration à l'affichage
 
-**Réglages ▸ Améliorer les photos** corrige à l'affichage, sans jamais toucher aux fichiers, les photos d'un appareil 3D ancien : équilibre des deux yeux, noirs et blancs (calculés sur les deux vues ensemble), saturation, netteté anisotrope (adaptée aux formats demi-largeur). Le traitement prend environ 1,5 s pour 12 mégapixels et se fait dans le navigateur. Les corrections sont décrites par une « recette » JSON documentée dans [`docs/stereo-enhance.md`](docs/stereo-enhance.md), conçue pour être lue aussi par d'autres visionneuses.
+**Réglages ▸ Améliorer les photos** corrige à l'affichage, sans jamais toucher aux fichiers, les photos d'un appareil 3D ancien : équilibre des deux yeux, noirs et blancs (calculés sur les deux vues ensemble), saturation, netteté anisotrope (adaptée aux formats demi-largeur). Le traitement prend environ 1,5 s pour 12 mégapixels et se fait dans le navigateur. Quand l'amélioration est active, le préréglage `rc-anti` utilise une variante qui compense la fuite supplémentaire des photos plus claires et plus contrastées, et la visionneuse propose deux téléchargements : **le fichier d'origine** et **la version améliorée** (image corrigée, réencodée en JPEG sans métadonnées EXIF, nommée `…-ameliore.3D.HSBS.jpg`). Les corrections sont décrites par une « recette » JSON documentée dans [`docs/stereo-enhance.md`](docs/stereo-enhance.md), conçue pour être lue aussi par d'autres visionneuses.
 
 ### Chargement et contrôles
 

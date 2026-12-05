@@ -37,7 +37,7 @@
     var el = {
         stage: $('viewer-stage'), svg: $('viewer-svg'), alt: $('viewer-alt'), error: $('viewer-error'), loading: $('viewer-loading'),
         title: $('viewer-title'), top: $('viewer-top'), bottom: $('viewer-bottom'),
-        close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'), music: $('viewer-music'),
+        close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'), downloadEnhanced: $('viewer-download-enhanced'), music: $('viewer-music'),
         fullscreen: $('viewer-fullscreen'), prev: $('viewer-prev'), next: $('viewer-next'),
         play: $('viewer-play'), playIcon: $('viewer-play-icon'), slower: $('viewer-slower'),
         faster: $('viewer-faster'), interval: $('viewer-interval'),
@@ -347,7 +347,7 @@
             cnv.out = null;
         }
         var def = L.BASES[prof.base];
-        cnv.out = L.mixBuffers(cnv.left, cnv.right, L.buildMatrices(prof), prof.cancel, def && def.adaptive || null, cw, ch, cnv.out);
+        cnv.out = L.mixBuffers(cnv.left, cnv.right, L.buildMatrices(prof, state.enhance), prof.cancel, def && def.adaptive || null, cw, ch, cnv.out);
         if (cnv.canvas.width !== cw || cnv.canvas.height !== ch) { cnv.canvas.width = cw; cnv.canvas.height = ch; }
         if (!cnv.ctx) { cnv.ctx = cnv.canvas.getContext('2d'); }
         cnv.ctx.putImageData(new ImageData(cnv.out, cw, ch), 0, 0);
@@ -391,7 +391,7 @@
             }
             cnv.fo.setAttribute('display', 'none');
             ana.group.removeAttribute('display');
-            ana.filter.update(L.buildMatrices(prof), g.image, g.shift, prof.cancel);
+            ana.filter.update(L.buildMatrices(prof, state.enhance), g.image, g.shift, prof.cancel);
             ana.clipRect.setAttribute('x', g.clip.x);
             ana.clipRect.setAttribute('y', g.clip.y);
             ana.clipRect.setAttribute('width', g.clip.w);
@@ -683,6 +683,24 @@
         return m ? m[1] + '-' + m[2] + '-' + m[3] + '_' + m[4] : photo.name;
     }
 
+    // Deux téléchargements quand l'amélioration est active : le fichier d'origine, et l'image corrigée affichée
+    // (relue depuis la mémoire du navigateur, donc réencodée en JPEG : les métadonnées EXIF n'y figurent pas).
+    function updateDownloads(photo, entry) {
+        var improved = !!(entry && entry.blob);
+        el.downloadEnhanced.hidden = !improved;
+        el.download.textContent = improved ? t.download_original : t.download;
+        if (improved) {
+            el.downloadEnhanced.href = entry.blob;
+            el.downloadEnhanced.setAttribute('download', enhancedName(downloadName(photo)));
+        }
+    }
+
+    // « 2026-12-01_10_23_28.3D.HSBS.jpg » -> « 2026-12-01_10_23_28-ameliore.3D.HSBS.jpg » (la détection du format par le nom est conservée)
+    function enhancedName(name) {
+        var m = /^(.*?)((?:\.3D(?:\.[A-Za-z0-9]+)?)?)\.[A-Za-z0-9]+$/.exec(name);
+        return m ? m[1] + '-ameliore' + m[2] + '.jpg' : name + '-ameliore.jpg';
+    }
+
     function show(index, announce) {
         state.index = index;
         var token = ++state.token;
@@ -703,9 +721,11 @@
         updateHash(photo);
         el.download.href = photo.url;
         el.download.setAttribute('download', downloadName(photo));
+        updateDownloads(photo, null);
         load(index).then(function (entry) {
             if (token !== state.token) { return; }
             state.current = entry;
+            updateDownloads(photo, entry);
             el.loading.hidden = true;
             el.svg.removeAttribute('display');
             setImage(entry);
@@ -1242,7 +1262,7 @@
 
     function renderCalibration() {
         calib.filter.update(
-            L.buildMatrices(calib.draft),
+            L.buildMatrices(calib.draft, state.enhance),
             { x: 0, y: 0, w: PATTERN.w * 2, h: PATTERN.h },
             { dx: -PATTERN.w, dy: 0 },
             calib.draft.cancel

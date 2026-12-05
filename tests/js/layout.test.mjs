@@ -371,3 +371,11 @@ test('le flou du limiteur ne change pas une image uniforme', () => {
     const out = L.mixBuffers(l, r, m, false, ad, 7, 5);
     for (let i = 1; i < n; i++) { assert.deepEqual(Array.from(out.slice(4 * i, 4 * i + 4)), Array.from(out.slice(0, 4))); }
 });
+
+test('rc-anti : variante pour photos améliorées (rouge gauche plus fort, vert/bleu droits plus faibles) ; Dubois inchangé', () => {
+    const plain = L.buildMatrices(L.presetProfile('rc-anti'));
+    const better = L.buildMatrices(L.presetProfile('rc-anti'), true);
+    assert.ok(better.left[0] > plain.left[0] && better.left[4] > plain.left[4]);
+    assert.ok(better.right[6] < plain.right[6] && better.right[12] < plain.right[12]);
+    assert.deepEqual(L.buildMatrices(L.presetProfile('rc-dubois'), true), L.buildMatrices(L.presetProfile('rc-dubois')));
+});

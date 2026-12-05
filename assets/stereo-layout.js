@@ -129,7 +129,15 @@
         'rc-anti': {
             family: 'rc',
             left: [0.8126, 0.4971, 0.3155, 0, 0.044, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
-            right: [0, 0, 0, 0, 0, 0.45, 0.89, 0.03, 0, 0, 0.48, 0, 0.99, 0, 0, 0, 0, 0, 1, 0]
+            right: [0, 0, 0, 0, 0, 0.45, 0.89, 0.03, 0, 0, 0.48, 0, 0.99, 0, 0, 0, 0, 0, 1, 0],
+            // Photos « améliorées » (stereo-enhance : noirs et blancs étirés) : plus de pixels clairs et contrastés,
+            // donc plus de fuite à travers la lentille rouge (mesuré : 42 % des pixels avec une fuite > 50 % du signal,
+            // contre 26 % sans amélioration). Rouge gauche × 1,2 et vert / bleu droits × 0,92 ramènent ce taux à 28 %,
+            // au prix d'une teinte un peu moins fidèle.
+            enhanced: {
+                left: [0.9751, 0.5965, 0.3786, 0, 0.0528, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
+                right: [0, 0, 0, 0, 0, 0.414, 0.8188, 0.0276, 0, 0, 0.4416, 0, 0.9108, 0, 0, 0, 0, 0, 1, 0]
+            }
         },
         // Rendu canvas uniquement. Rouge de l'œil gauche = luminance de la vue gauche (noirs à 0,04) ;
         // vert et bleu de l'œil droit = ceux de la vue droite, mais atténués pixel par pixel, en lumière
@@ -306,9 +314,9 @@
     }
 
     /** Matrices (20 coefficients chacune) de l'œil gauche et de l'œil droit pour un profil. */
-    function buildMatrices(profile) {
+    function buildMatrices(profile, enhanced) {
         var def = BASES[profile.base];
-        var base = def;
+        var base = enhanced && def.enhanced ? def.enhanced : def; // variante pour photos améliorées, si le préréglage en a une
         var s = profile.saturation;
         if (def.lens) { // la saturation est déjà dans le calcul aux moindres carrés
             var lens = lensMatrices(profile.lensL || def.lens.left, profile.lensR || def.lens.right, s);

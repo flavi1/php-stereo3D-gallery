@@ -213,5 +213,7 @@
  "enhance": "Améliorer les photos (appareil 3D ancien)",
  "enhance_hint": "Corrige à l'affichage, sans toucher aux fichiers : équilibre des deux yeux, noirs et blancs, couleurs et netteté. Un peu plus lent au chargement.",
  "js.enhance_on": "Amélioration activée",
- "js.enhance_off": "Amélioration désactivée"
+ "js.enhance_off": "Amélioration désactivée",
+ "download_enhanced": "Télécharger la version améliorée",
+ "js.download_original": "Télécharger l'original"
 }
