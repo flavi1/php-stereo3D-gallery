@@ -553,11 +553,11 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     c.check(all(close_to(g, e) for g, e in zip(got, expected)), f"rouge/cyan couleur : rouge de l'œil gauche, vert et bleu de l'œil droit {got} / {expected}")
 
     set_profile(page, "rc-anti")
-    ANTI_L = [0.85, 0.52, 0.33]
-    ANTI_G = [0.45, 0.89, 0.03]
-    ANTI_B = [0.48, 0.0, 0.99]
+    ANTI_L = [0.7151, 0.4374, 0.2776]
+    ANTI_G = [0.27, 0.534, 0.018]
+    ANTI_B = [0.288, 0.0, 0.594]
     def anti(l, r):
-        red = 0.044 + 0.956 * max(0, min(1, sum(ANTI_L[k] * l[k] / 255 for k in range(3))))
+        red = max(0, min(1, 0.164 + sum(ANTI_L[k] * l[k] / 255 for k in range(3))))
         g = max(0, min(1, sum(ANTI_G[k] * r[k] / 255 for k in range(3))))
         b = max(0, min(1, sum(ANTI_B[k] * r[k] / 255 for k in range(3))))
         return [round(red * 255), round(g * 255), round(b * 255)]
@@ -586,10 +586,11 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     def adaptive(l, r):
         lin = lambda v: (v / 255 / 12.92) if v / 255 <= 0.04045 else ((v / 255 + 0.055) / 1.055) ** 2.4
         srgb = lambda x: round(255 * (12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055))
-        red = round((0.04 + 0.96 * (0.299 * l[0] + 0.587 * l[1] + 0.114 * l[2]) / 255) * 255)
+        red = round((0.12 + 0.88 * (0.299 * l[0] + 0.587 * l[1] + 0.114 * l[2]) / 255) * 255)
+        r = [0.75 * r[1], 0.75 * r[2]] and [r[0], 0.75 * r[1], 0.75 * r[2]]  # vert et bleu de la vue droite × 0,75
         passed = 0.2126 * lin(red)
         leak = 0.7152 * 0.16 * lin(r[1]) + 0.0722 * 0.07 * lin(r[2])
-        k = 1.0 if leak < 1e-6 else min(1.0, max(0.3, 0.3 * passed / leak))
+        k = 1.0 if leak < 1e-6 else min(1.0, max(0.1, 0.25 * passed / leak))
         return [red, srgb(lin(r[1]) * k), srgb(lin(r[2]) * k)]
     set_profile(page, "rc-adaptive")
     expected = [adaptive(l, r) for l, r in zip(BANDS_LEFT, BANDS_RIGHT)]

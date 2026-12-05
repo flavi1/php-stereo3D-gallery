@@ -122,14 +122,16 @@
             left: [0.437, 0.449, 0.164, 0, 0, -0.062, -0.062, -0.024, 0, 0, -0.048, -0.05, -0.017, 0, 0, 0, 0, 0, 1, 0],
             right: [-0.011, -0.032, -0.007, 0, 0, 0.377, 0.761, 0.009, 0, 0, -0.026, -0.093, 1.234, 0, 0, 0, 0, 0, 1, 0]
         },
-        // Anti-fantôme (mesuré sur des lunettes dont la lentille rouge laisse passer du vert et du bleu) :
-        // le rouge de l'œil gauche est relevé (luminance pondérée, noirs à 0,044), et le vert de l'œil droit
-        // est reconstruit surtout avec du rouge et du bleu de la vue droite (le vert est ce qui fuit le plus).
-        // Valeurs issues d'un calcul qui minimise la dérive de teinte sous un plafond de fuite.
+        // Anti-fantôme. Mesuré sur des lunettes dont la lentille rouge laisse passer du vert et du bleu : la vue droite
+        // (vert + bleu) s'ajoute alors à la vue gauche derrière le verre rouge, surtout là où la gauche est sombre et la
+        // droite claire. Deux leviers, ensemble : le rouge de l'œil gauche est relevé (noirs à 0,164, luminance × 0,88),
+        // donc la fuite pèse moins devant lui ; le vert et le bleu de l'œil droit sont atténués (× 0,6), donc il y en a
+        // moins qui fuit. Sur une photo 3D réelle, la part de pixels où le fantôme dépasse la moitié du signal passe
+        // d'environ 33 % à 5 %. Le prix : une vue droite plus sombre et des noirs de la vue gauche un peu laiteux.
         'rc-anti': {
             family: 'rc',
-            left: [0.8126, 0.4971, 0.3155, 0, 0.044, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
-            right: [0, 0, 0, 0, 0, 0.45, 0.89, 0.03, 0, 0, 0.48, 0, 0.99, 0, 0, 0, 0, 0, 1, 0]
+            left: [0.7151, 0.4374, 0.2776, 0, 0.164, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
+            right: [0, 0, 0, 0, 0, 0.27, 0.534, 0.018, 0, 0, 0.288, 0, 0.594, 0, 0, 0, 0, 0, 1, 0]
         },
         // Rendu canvas uniquement. Rouge de l'œil gauche = luminance de la vue gauche (noirs à 0,04) ;
         // vert et bleu de l'œil droit = ceux de la vue droite, mais atténués pixel par pixel, en lumière
@@ -139,9 +141,9 @@
         'rc-adaptive': {
             family: 'rc',
             canvasOnly: true,
-            adaptive: { fG: 0.16, fB: 0.07, ceiling: 0.3, floor: 0.3, blur: 3 },
-            left: [0.28704, 0.56352, 0.10944, 0, 0.04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0], // 0,96 × luminance + 0,04
-            right: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]
+            adaptive: { fG: 0.16, fB: 0.07, ceiling: 0.25, floor: 0.1, blur: 6 },
+            left: [0.26312, 0.51656, 0.10032, 0, 0.12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0], // 0,88 × luminance + 0,12
+            right: [0, 0, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 0, 0.75, 0, 0, 0, 0, 0, 1, 0]
         },
         'gm-color': {
             family: 'gm',

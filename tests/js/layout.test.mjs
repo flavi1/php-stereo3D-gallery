@@ -308,17 +308,17 @@ test('convergence : la vue droite glisse, la zone de recouvrement est rognée', 
 test('rc-anti : rouge relevé à gauche, vert et bleu reconstruits à droite, aucun rouge venant de la vue droite', () => {
     const m = L.buildMatrices(L.presetProfile('rc-anti'));
     // ligne rouge : uniquement la vue gauche, avec un noir relevé
-    assert.ok(Math.abs(m.left[4] - 0.044) < 1e-9);
+    assert.ok(Math.abs(m.left[4] - 0.164) < 1e-9);
     assert.deepEqual(m.right.slice(0, 5), [0, 0, 0, 0, 0]);
     // lignes vert et bleu : uniquement la vue droite
     assert.deepEqual(m.left.slice(5, 15), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     // le vert de la vue droite vient surtout du vert et du rouge, plus du bleu ; le bleu garde le bleu
     assert.ok(m.right[6] > m.right[5] && m.right[5] > m.right[7]);
-    assert.ok(m.right[12] > 0.9);
-    // le blanc ne dépasse pas 1 une fois chaque œil écrêté, et reste clair
+    assert.ok(m.right[12] > 0.55);
+    // le blanc ne dépasse pas 1 une fois chaque œil écrêté ; la vue droite est volontairement atténuée (anti-fantôme)
     const white = (row, mat) => Math.min(1, mat[row * 5] + mat[row * 5 + 1] + mat[row * 5 + 2] + mat[row * 5 + 4]);
     assert.ok(white(0, m.left) > 0.99);
-    assert.ok(white(1, m.right) > 0.99 && white(2, m.right) > 0.99);
+    assert.ok(white(1, m.right) > 0.8 && white(1, m.right) < 0.9 && white(2, m.right) > 0.8 && white(2, m.right) < 0.9);
 });
 
 test('mixBuffers : mêmes pixels que mixPixel, avec et sans soustraction', () => {
