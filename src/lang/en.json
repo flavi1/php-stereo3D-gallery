@@ -209,11 +209,5 @@
  "converge_reset": "Reset to zero",
  "converge_hint": "For photos taken with two parallel lenses, the subject often has a red and a cyan fringe. Move the slider (or the [ and ] keys) until the main subject has almost no coloured edge: it is then at screen depth. Edges with no overlap are cropped.",
  "js.converge_set": "Convergence: {value}",
- "loading": "Loading photo…",
- "enhance": "Enhance photos (older 3D camera)",
- "enhance_hint": "Applied at display time, files are never modified: balance of the two eyes, black and white points, colour and sharpness. Slightly slower to load.",
- "js.enhance_on": "Enhancement on",
- "js.enhance_off": "Enhancement off",
- "download_enhanced": "Download the enhanced version",
- "js.download_original": "Download the original"
+ "loading": "Loading photo…"
 }

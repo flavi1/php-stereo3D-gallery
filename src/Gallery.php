@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /** Lecture sécurisée d'un dossier de photos (rien en dehors de la racine, rien de caché). */
 final class Gallery
 {
-    public const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+    public const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'];
     public const VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'mkv'];
     public const AUDIO_EXTENSIONS = ['mp3', 'ogg', 'oga', 'opus', 'flac', 'wav', 'm4a', 'aac'];
 

@@ -67,6 +67,16 @@ final class Thumbnailer
             @unlink($frame);
             return $done ?? $this->placeholder($target);
         }
+        if (strtolower(pathinfo($file, PATHINFO_EXTENSION)) === 'avif' && !function_exists('imagecreatefromavif')) {
+            // GD sans AVIF : ffmpeg décode l'image (le plus souvent absent de GD, présent sur les serveurs avec ffmpeg)
+            $frame = $this->extractFrame($file, ['0']);
+            if ($frame === null) {
+                return $this->placeholder($target);
+            }
+            $done = $this->build($frame, $layout, $target);
+            @unlink($frame);
+            return $done ?? $this->placeholder($target);
+        }
         return $this->build($file, $layout, $target);
     }
 
@@ -84,14 +94,14 @@ final class Thumbnailer
     }
 
     /** Image extraite d'une vidéo (fichier temporaire à supprimer), ou null sans ffmpeg ou en cas d'échec. */
-    private function extractFrame(string $video): ?string
+    private function extractFrame(string $video, array $seeks = ['1', '0']): ?string
     {
         $ffmpeg = Media::binary('ffmpeg');
         if ($ffmpeg === null) {
             return null;
         }
         $tmp = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 's3d-frame-' . bin2hex(random_bytes(6)) . '.jpg';
-        foreach (['1', '0'] as $seek) { // après 1 s (évite les noirs d'ouverture), sinon la première image
+        foreach ($seeks as $seek) { // après 1 s (évite les noirs d'ouverture), sinon la première image
             $ok = Media::run([
                 $ffmpeg, '-v', 'error', '-y', '-ss', $seek, '-i', $video, '-frames:v', '1',
                 '-vf', 'scale=1280:-2:force_original_aspect_ratio=decrease', '-q:v', '3', $tmp,
@@ -117,6 +127,7 @@ final class Thumbnailer
             IMAGETYPE_PNG => @imagecreatefrompng($file),
             IMAGETYPE_GIF => @imagecreatefromgif($file),
             IMAGETYPE_WEBP => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($file) : false,
+            19 /* IMAGETYPE_AVIF */ => function_exists('imagecreatefromavif') ? @imagecreatefromavif($file) : false,
             default => false,
         };
         if ($source === false) {

@@ -178,6 +178,27 @@ check((($rgb >> 16) & 255) > 150 && ($rgb & 255) < 100, 'vignette HSBS : couleur
 $mtime = filemtime($thumb);
 sleep(1);
 same($thumb, $t->ensure($src, StereoLayout::HalfSbs), 'deuxième appel : même fichier de cache');
+
+// AVIF : reconnu par la galerie ; vignette via GD (si AVIF) ou ffmpeg
+$ff = Media::binary('ffmpeg');
+if ($ff !== null) {
+    $avif = "$root/2026/11/30/11_41_54.3D.HSBS.avif";
+    Media::run([$ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=200x200,format=yuv420p', '-f', 'lavfi', '-i', 'color=c=blue:s=200x200,format=yuv420p',
+        '-filter_complex', '[0][1]hstack', '-frames:v', '1', $avif], 60);
+    if (is_file($avif)) {
+        check(Gallery::isImageName($avif), 'AVIF : extension reconnue comme image');
+        $ta = (new Thumbnailer(tempDir(), 480, 360))->ensure($avif, StereoLayout::HalfSbs);
+        $tai = $ta === null ? false : getimagesize($ta);
+        check($tai !== false && $tai[0] === 480 && $tai[1] === 240, 'AVIF : vignette HSBS (vue gauche) créée');
+        if ($ta !== null) {
+            $im = imagecreatefromjpeg($ta);
+            $rgb = imagecolorat($im, 240, 120);
+            check((($rgb >> 16) & 255) > 150 && ($rgb & 255) < 100, 'AVIF : vignette = vue gauche (rouge)');
+        }
+    } else {
+        echo "  (ffmpeg sans encodeur AVIF : test AVIF ignoré)\n";
+    }
+}
 same($mtime, filemtime($thumb), 'deuxième appel : pas de régénération');
 $mono = $t->ensure($src, StereoLayout::Mono);
 check($mono !== $thumb, 'la disposition fait partie de la clé de cache');
@@ -585,7 +606,8 @@ same(200, $r->status, 'dossier de photos 200');
 check(str_contains($r->body, 'id="viewer" class="viewer" role="dialog" aria-modal="true"') && str_contains($r->body, 'id="gallery-data"'), 'visionneuse et données présentes');
 check(str_contains($r->body, 'href="/photos/2026/11/30/11_41_52.3D.HSBS.jpg"'), 'lien vers l’image d’origine relatif au script');
 check(str_contains($r->body, 'aria-current="page"'), 'fil d’Ariane : page courante');
-check(substr_count($r->body, 'class="thumb"') === 3 && substr_count($r->body, 'class="badge"') === 1, '3 vignettes dont une avec badge 3D');
+$withAvif = is_file("$root/2026/11/30/11_41_54.3D.HSBS.avif");
+check(substr_count($r->body, 'class="thumb"') === ($withAvif ? 4 : 3) && substr_count($r->body, 'class="badge"') === ($withAvif ? 2 : 1), 'vignettes et badges 3D (avec l’AVIF éventuel)');
 preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', $r->body, $m);
 $data = json_decode($m[1], true, 512, JSON_THROW_ON_ERROR);
 same('hsbs', $data['photos'][1]['layout'], 'JSON : disposition');
@@ -669,7 +691,7 @@ makeImage("$root/evil/</script><script>alert(2)</script>.png", 40, 20, 'png');
 $r = App::respond(['dir' => 'evil'], $server, $root, $opts);
 same(200, $r->status, 'dossier hostile servi');
 check(!str_contains($r->body, '<img src=x') && !str_contains($r->body, '<script>alert'), 'aucune balise injectée dans le HTML');
-check(substr_count($r->body, '</script>') === 6, 'le JSON embarqué ne peut pas fermer la balise <script>');
+check(substr_count($r->body, '</script>') === 5, 'le JSON embarqué ne peut pas fermer la balise <script>');
 preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', $r->body, $m);
 check(is_array(json_decode($m[1], true)), 'JSON embarqué valide malgré les noms hostiles');
 
