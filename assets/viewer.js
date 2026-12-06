@@ -37,7 +37,7 @@
     var el = {
         stage: $('viewer-stage'), svg: $('viewer-svg'), alt: $('viewer-alt'), error: $('viewer-error'), loading: $('viewer-loading'),
         title: $('viewer-title'), top: $('viewer-top'), bottom: $('viewer-bottom'),
-        close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'), music: $('viewer-music'),
+        close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'), dlFormat: $('viewer-download-format'), music: $('viewer-music'),
         fullscreen: $('viewer-fullscreen'), prev: $('viewer-prev'), next: $('viewer-next'),
         play: $('viewer-play'), playIcon: $('viewer-play-icon'), slower: $('viewer-slower'),
         faster: $('viewer-faster'), interval: $('viewer-interval'),
@@ -645,6 +645,116 @@
         return m ? m[1] + '-' + m[2] + '-' + m[3] + '_' + m[4] : photo.name;
     }
 
+    // ---- téléchargement : original ou rendu dans l'un des modes d'affichage (par défaut, celui affiché)
+    var EXPORT_SUFFIX = { '2d': '.2D', sbs: '.3D.HSBS', tab: '.3D.HTAB', parallel: '.3D.FSBS' };
+
+    function exportName(photo, mode) {
+        var stem = downloadName(photo).replace(/\.[^.]+$/, '').replace(/\.3D\.[A-Z]+$/, '');
+        return stem + (EXPORT_SUFFIX[mode] || '.' + mode) + '.jpg';
+    }
+
+    function buildDownloadFormats() {
+        var first = document.createElement('option');
+        first.value = 'orig';
+        first.textContent = t.download_original;
+        el.dlFormat.appendChild(first);
+        Array.prototype.forEach.call(el.mode.options, function (o) {
+            var opt = document.createElement('option');
+            opt.value = o.value;
+            opt.textContent = o.textContent;
+            el.dlFormat.appendChild(opt);
+        });
+        el.dlFormat.setAttribute('aria-label', t.download_format);
+        el.dlFormat.value = state.mode;
+    }
+
+    // Le choix de format n'a de sens que pour une photo 3D : une vidéo ou une image 2D se télécharge telle quelle.
+    function updateDownloadChoice(photo) {
+        el.dlFormat.hidden = photo.kind === 'video' || photo.layout === '2d';
+    }
+
+    function downloadChoice(photo) {
+        return el.dlFormat.hidden ? 'orig' : el.dlFormat.value;
+    }
+
+    function drawEyes(ctx, img, rects, mode, W, H) {
+        var a = state.swap ? rects.right : rects.left;
+        var b = state.swap ? rects.left : rects.right;
+        function put(src, x, y, w, h) { ctx.drawImage(img, src.x, src.y, src.w, src.h, x, y, w, h); }
+        if (mode === 'sbs') { put(a, 0, 0, W / 2, H); put(b, W / 2, 0, W / 2, H); }
+        else if (mode === 'tab') { put(a, 0, 0, W, H / 2); put(b, 0, H / 2, W, H / 2); }
+        else if (mode === 'parallel') { put(a, 0, 0, W / 2, H); put(b, W / 2, 0, W / 2, H); }
+        else { put(a, 0, 0, W, H); }
+    }
+
+    function exportCanvas(entry, mode, plan) {
+        var rects = L.eyeRects(entry.photo.layout, entry.w, entry.h);
+        var out = document.createElement('canvas');
+        if (!L.isAnaglyph(mode)) {
+            out.width = plan.width;
+            out.height = plan.height;
+            var octx = out.getContext('2d');
+            octx.imageSmoothingQuality = 'high';
+            drawEyes(octx, entry.img, rects, mode, plan.width, plan.height);
+            return out;
+        }
+        var g = L.anaglyphGeometry(rects, entry.w, entry.h, plan.width, plan.height, state.swap, state.converge);
+        var w = g.clip.w;
+        var h = g.clip.h;
+        var buffers = [[0, 0], [g.shift.dx, g.shift.dy]].map(function (shift) {
+            var c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            var ctx = c.getContext('2d', { willReadFrequently: true });
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(entry.img, g.image.x - g.clip.x + shift[0], g.image.y - g.clip.y + shift[1], g.image.w, g.image.h);
+            return ctx.getImageData(0, 0, w, h).data;
+        });
+        var family = L.familyOf(mode);
+        var prof = profileById(state[profileKey(state.renderer)][family]) || L.presetProfile(L.DEFAULT_PRESET[family]);
+        var def = L.BASES[prof.base];
+        var mixed = L.mixBuffers(buffers[0], buffers[1], L.buildMatrices(prof), prof.cancel, def && def.adaptive || null, w, h, null);
+        out.width = w;
+        out.height = h;
+        out.getContext('2d').putImageData(new ImageData(mixed, w, h), 0, 0);
+        return out;
+    }
+
+    function downloadRendered(photo, mode) {
+        var entry = state.current;
+        if (!entry || entry.photo !== photo || entry.kind !== 'image') { return; }
+        var plan = L.exportPlan(photo.layout, entry.w, entry.h, mode);
+        el.download.setAttribute('aria-busy', 'true');
+        // laisse le navigateur afficher l'état « occupé » avant le calcul
+        setTimeout(function () {
+            try {
+                exportCanvas(entry, mode, plan).toBlob(function (blob) {
+                    el.download.removeAttribute('aria-busy');
+                    if (!blob) { say(el.status, t.download_failed); return; }
+                    var url = URL.createObjectURL(blob);
+                    var link = document.createElement('a');
+                    link.href = url;
+                    link.download = exportName(photo, mode);
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+                }, 'image/jpeg', 0.95);
+            } catch (e) {
+                el.download.removeAttribute('aria-busy');
+                say(el.status, t.download_failed);
+            }
+        }, 20);
+    }
+
+    el.download.addEventListener('click', function (ev) {
+        var photo = photos[state.index];
+        var mode = downloadChoice(photo);
+        if (mode === 'orig' || L.exportPlan(photo.layout, state.current ? state.current.w : 0, state.current ? state.current.h : 0, mode).original) { return; }
+        ev.preventDefault();
+        downloadRendered(photo, mode);
+    });
+
     function show(index, announce) {
         state.index = index;
         var token = ++state.token;
@@ -664,6 +774,7 @@
         updateVideoUI();
         updateHash(photo);
         el.download.href = photo.url;
+        updateDownloadChoice(photo);
         el.download.setAttribute('download', downloadName(photo));
         load(index).then(function (entry) {
             if (token !== state.token) { return; }
@@ -787,6 +898,7 @@
     function setMode(mode, announce) {
         state.mode = mode;
         el.mode.value = mode;
+        el.dlFormat.value = mode; // le téléchargement suit l'affichage tant qu'on n'a pas choisi un autre format
         syncProfileBox();
         render();
         savePrefs();
@@ -1325,6 +1437,7 @@
         el.settingsBtn.addEventListener('click', openSettings);
 
         // réglages
+        buildDownloadFormats();
         el.mode.addEventListener('change', function () { setMode(el.mode.value, true); });
         el.swap.addEventListener('change', function () {
             state.swap = el.swap.checked;

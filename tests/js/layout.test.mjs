@@ -371,3 +371,24 @@ test('le flou du limiteur ne change pas une image uniforme', () => {
     const out = L.mixBuffers(l, r, m, false, ad, 7, 5);
     for (let i = 1; i < n; i++) { assert.deepEqual(Array.from(out.slice(4 * i, 4 * i + 4)), Array.from(out.slice(0, 4))); }
 });
+
+test('exportPlan : le rendu identique à la source renvoie l’original', () => {
+    assert.equal(L.exportPlan('hsbs', 4608, 2592, 'sbs').original, true);
+    assert.equal(L.exportPlan('htab', 1920, 1080, 'tab').original, true);
+    assert.equal(L.exportPlan('fsbs', 3840, 1080, 'parallel').original, true);
+    assert.equal(L.exportPlan('2d', 1000, 500, 'ana-rc').original, true);
+});
+
+test('exportPlan : tailles des rendus, chaque vue à son rapport réel', () => {
+    assert.deepEqual(L.exportPlan('hsbs', 4608, 2592, 'ana-rc'), { original: false, width: 4608, height: 2592 });
+    assert.deepEqual(L.exportPlan('hsbs', 4608, 2592, '2d'), { original: false, width: 4608, height: 2592 });
+    assert.deepEqual(L.exportPlan('hsbs', 4608, 2592, 'parallel'), { original: false, width: 9216, height: 2592 });
+    assert.deepEqual(L.exportPlan('hsbs', 4608, 2592, 'tab'), { original: false, width: 4608, height: 2592 });
+    assert.deepEqual(L.exportPlan('fsbs', 3840, 1080, 'sbs'), { original: false, width: 1920, height: 1080 });
+    assert.deepEqual(L.exportPlan('htab', 1920, 1080, 'sbs'), { original: false, width: 1920, height: 1080 });
+});
+
+test('exportPlan : un rendu trop grand est réduit (dimensions paires)', () => {
+    const p = L.exportPlan('hsbs', 16000, 9000, 'parallel');
+    assert.ok(p.width * p.height <= 36e6 + 1e5 && p.width % 2 === 0 && p.height % 2 === 0, JSON.stringify(p));
+});

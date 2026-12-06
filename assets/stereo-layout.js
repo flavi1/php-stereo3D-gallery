@@ -549,6 +549,30 @@
         return { clip: clip, image: image, shift: shift };
     }
 
+    /**
+     * Fichier produit par le téléchargement d'un rendu. `original` : le rendu serait identique à la
+     * source (même disposition, ou source 2D qui s'affiche telle quelle dans tous les modes), on
+     * propose donc le fichier d'origine. Sinon : taille du rendu, chaque vue étant remise à son
+     * rapport d'aspect réel (une demi-largeur SBS est rétablie en pleine largeur).
+     */
+    var EXPORT_MAX_PIXELS = 36000000;
+
+    function exportPlan(layout, w, h, mode) {
+        var native = { sbs: 'hsbs', tab: 'htab', parallel: 'fsbs' };
+        if (layout === '2d' || native[mode] === layout) { return { original: true, width: w, height: h }; }
+        var e = eyeRects(layout, w, h);
+        var dh = layout === 'htab' ? h : e.left.h;
+        var dw = Math.round(dh * e.aspect);
+        var width = dw;
+        var height = dh;
+        if (mode === 'sbs') { width = 2 * Math.round(dw / 2); }
+        else if (mode === 'tab') { height = 2 * Math.round(dh / 2); }
+        else if (mode === 'parallel') { width = 2 * dw; }
+        var k = Math.min(1, Math.sqrt(EXPORT_MAX_PIXELS / (width * height)));
+        if (k < 1) { width = Math.max(2, Math.round(width * k / 2) * 2); height = Math.max(2, Math.round(height * k / 2) * 2); }
+        return { original: false, width: width, height: height };
+    }
+
     /** Vitesses du diaporama (secondes entre deux photos). */
     var INTERVALS = [1, 2, 3, 5, 8, 12, 20, 30];
     var DEFAULT_INTERVAL_INDEX = 3;
@@ -592,6 +616,7 @@
         presetsFor: presetsFor,
         RENDERERS: RENDERERS,
         anaglyphGeometry: anaglyphGeometry,
+        exportPlan: exportPlan,
         INTERVALS: INTERVALS,
         DEFAULT_INTERVAL_INDEX: DEFAULT_INTERVAL_INDEX,
         stepInterval: stepInterval,

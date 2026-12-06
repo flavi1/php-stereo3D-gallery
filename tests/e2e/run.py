@@ -790,6 +790,37 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     c.check(page.get_attribute("#viewer-play", "aria-label").startswith("Mettre"), "le diaporama est lancé")
     href, name = page.get_attribute("#viewer-download", "href"), page.get_attribute("#viewer-download", "download")
     c.check(href.endswith("2026/11/30/11_41_52.3D.HSBS.png") and name == "2026-11-30_11_41_52.3D.HSBS.png", f"téléchargement : lien vers l'original, nom daté ({name})")
+    # téléchargement : le format suit le mode affiché ; rendu anaglyphe en JPEG, ou l'original au choix
+    def set_mode_js(mode):
+        page.evaluate("(m) => { const s = document.getElementById('settings-mode'); s.value = m; s.dispatchEvent(new Event('change')); }", mode)
+
+    def click_download():
+        with page.expect_download() as d:
+            page.evaluate("() => document.getElementById('viewer-download').click()")
+        return d.value
+
+    set_mode_js("ana-rc")
+    c.check(page.input_value("#viewer-download-format") == "ana-rc" and not page.is_hidden("#viewer-download-format"),
+            "téléchargement : le format proposé est le mode affiché")
+    got = click_download()
+    c.check(got.suggested_filename == "2026-11-30_11_41_52.ana-rc.jpg", f"rendu anaglyphe : nom ({got.suggested_filename})")
+    img = Image.open(got.path()).convert("RGB")
+    px = [img.getpixel((x, y)) for x in range(5, img.width, max(1, img.width // 12)) for y in range(5, img.height, max(1, img.height // 8))]
+    c.check(img.format == "JPEG" or Image.open(got.path()).format == "JPEG", "rendu anaglyphe : fichier JPEG")
+    c.check(any(r > 60 for r, g, b in px) and any(g > 60 and b > 60 for r, g, b in px), "rendu anaglyphe : pixels rouges et cyan")
+    page.select_option("#viewer-download-format", "parallel")
+    got = click_download()
+    pimg = Image.open(got.path())
+    c.check(got.suggested_filename.endswith(".3D.FSBS.jpg") and pimg.width == 2 * img.width + (pimg.width - 2 * img.width), f"rendu côte à côte sans déformation ({pimg.size})")
+    c.check(pimg.width > img.width * 1.8, f"côte à côte sans déformation : deux vues pleine largeur ({pimg.size} contre {img.size})")
+    page.select_option("#viewer-download-format", "orig")
+    got = click_download()
+    c.check(got.suggested_filename == "2026-11-30_11_41_52.3D.HSBS.png", f"format « original » : fichier d'origine ({got.suggested_filename})")
+    set_mode_js("sbs")
+    got = click_download()
+    c.check(page.input_value("#viewer-download-format") == "sbs" and got.suggested_filename == "2026-11-30_11_41_52.3D.HSBS.png",
+            "mode SBS sur une source SBS : le rendu serait identique, on télécharge l'original")
+
     page.keyboard.press("ArrowRight")
     page.wait_for_function("() => document.querySelector('#viewer-download').getAttribute('download') !== '2026-11-30_11_41_52.3D.HSBS.png'")
     c.check(page.get_attribute("#viewer-download", "href") != href, "le lien de téléchargement suit la photo affichée")

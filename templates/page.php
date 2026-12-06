@@ -229,6 +229,7 @@ foreach ($modes as $displayMode) {
         <div id="viewer-top" class="viewer__bar viewer__bar--top">
             <button type="button" id="viewer-close" class="btn"><?= $e($t['close']) ?></button>
             <h2 id="viewer-title" class="viewer__title"></h2>
+            <select id="viewer-download-format" hidden></select>
             <a id="viewer-download" class="btn" href="#" download><?= $e($t['download']) ?></a>
             <?php if ($share && $slideshow !== null) : ?>
                 <button type="button" id="viewer-share" class="btn"><?= $e($t['share']) ?></button>
