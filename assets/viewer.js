@@ -377,7 +377,9 @@
         if (!cur || !vw || !vh) { return; }
         el.svg.setAttribute('viewBox', '0 0 ' + vw + ' ' + vh);
         var rects = L.eyeRects(cur.photo.layout, cur.w, cur.h);
-        if (L.isAnaglyph(state.mode)) {
+        // une image 2D n'a qu'une vue : l'anaglyphe n'a rien à séparer, on l'affiche telle quelle (sans coloration)
+        var flat = cur.photo.layout === '2d';
+        if (L.isAnaglyph(state.mode) && !flat) {
             var g = L.anaglyphGeometry(rects, cur.w, cur.h, vw, vh, state.swap, state.converge);
             eyes.left.group.setAttribute('display', 'none');
             eyes.right.group.setAttribute('display', 'none');
@@ -408,7 +410,7 @@
         cnv.fo.setAttribute('display', 'none');
         var srcLeft = state.swap ? rects.right : rects.left;
         var srcRight = state.swap ? rects.left : rects.right;
-        var dest = L.placeEyes(state.mode, rects.aspect, vw, vh);
+        var dest = L.placeEyes(L.isAnaglyph(state.mode) ? '2d' : state.mode, rects.aspect, vw, vh);
         placeEye('left', dest.left, srcLeft);
         placeEye('right', dest.right, srcRight);
         syncVideos([dest.left ? eyes.left.video : null, dest.right ? eyes.right.video : null].filter(Boolean));

@@ -415,8 +415,9 @@ def run_checks(page, c: Checker, args, base: str) -> None:
         c.check(L["viewBox"] == R["viewBox"] and not R["hidden"], f"photo 2D en SBS : répétée à gauche et à droite ({L['viewBox']})")
         shot("photo2d-en-sbs")
         set_mode(page, "ana-rc")
-        info = ana_info(page)
-        c.check(abs(info["dx"]) < 0.5 and abs(info["imgW"] - info["clipW"]) < 1, "photo 2D en anaglyphe : aucun décalage entre les yeux")
+        c.check(page.evaluate("() => document.querySelector('g.ana').getAttribute('display') === 'none'"), "photo 2D en anaglyphe : filtre anaglyphe désactivé (aucune coloration)")
+        L, R = eye_info(page, "left"), eye_info(page, "right")
+        c.check(not L["hidden"] and R["hidden"], "photo 2D en anaglyphe : affichée une seule fois, telle quelle")
         set_mode(page, "sbs")
 
     print("Plein écran")
