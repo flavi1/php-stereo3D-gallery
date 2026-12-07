@@ -35,6 +35,8 @@ $served = Stereo3DGallery\App::run(__DIR__, [
     // Éditeur : connexion par mot de passe. Sans hachage, tout le monde est visiteur (lecture seule).
     // Dans un CMS (Grav, WordPress…), remplacez par une fonction : 'editor' => fn () => utilisateur_connecté(),
     'editor' => $editorHash !== '' ? new Stereo3DGallery\Editor($editorHash) : false,
+    // Bouton « Mettre à jour la galerie » (git pull de la bibliothèque) pour l'éditeur connecté :
+    'libDir' => $lib,
     // 'share' => false,            // masquer les boutons de partage de lien
     // 'slideshowDir' => __DIR__,   // dossier des diaporamas (par défaut : celui de index.php)
     // 'cacheDir' => '/tmp/ma-galerie-cache',   // par défaut : ~/.cache/stereo3d-gallery

@@ -42,7 +42,7 @@
         play: $('viewer-play'), playIcon: $('viewer-play-icon'), slower: $('viewer-slower'),
         faster: $('viewer-faster'), interval: $('viewer-interval'),
         vplay: $('viewer-vplay'), vplayIcon: $('viewer-vplay-icon'), seek: $('viewer-seek'), vtime: $('viewer-time'),
-        live: $('viewer-live'), status: $('viewer-status'),
+        bigplay: $('viewer-bigplay'), live: $('viewer-live'), status: $('viewer-status'),
         settings: $('settings'), mode: $('settings-mode'), swap: $('settings-swap'), rendererBox: $('settings-renderer-box'), renderer: $('settings-renderer'), convergeBox: $('settings-converge-box'), converge: $('settings-converge'),
         convergeValue: $('settings-converge-value'), convergeReset: $('settings-converge-reset'),
         profileBox: $('settings-profile-box'), profile: $('settings-profile'),
@@ -274,6 +274,12 @@
             if (video === videoState.master) { videoState.time = video.currentTime; updateVideoUI(); }
         });
         video.addEventListener('ended', function () { if (video === videoState.master) { onVideoEnded(); } });
+        video.addEventListener('error', function () { // vidéo illisible : le diaporama passe à la suite
+            if (video === videoState.master && state.playing) {
+                window.clearTimeout(playTimer);
+                playTimer = window.setTimeout(function () { go(1); }, 1500);
+            }
+        });
         fo.appendChild(video);
         return { fo: fo, video: video };
     }
@@ -460,6 +466,7 @@
     function updateVideoUI() {
         var on = isMovie();
         [el.vplay, el.seek, el.vtime].forEach(function (node) { node.hidden = !on; });
+        el.bigplay.hidden = !on || videoState.playing || !el.loading.hidden; // vidéo à l'arrêt : symbole « lecture » au centre
         if (!on) { return; }
         var dur = movieDuration();
         var text = fmtTime(videoState.time) + ' / ' + fmtTime(dur);
@@ -504,7 +511,13 @@
         var p = v.play();
         if (p && typeof p.catch === 'function') {
             p.catch(function () { // lecture refusée (autoplay) : la vidéo reste en pause, le bouton fonctionne
-                if (v === videoState.master) { videoState.playing = false; stopSync(); updateVideoUI(); syncMusic(); }
+                if (v === videoState.master) {
+                    videoState.playing = false; stopSync(); updateVideoUI(); syncMusic();
+                    if (state.playing) { // diaporama : on n'attend pas indéfiniment une vidéo qui ne démarre pas
+                        window.clearTimeout(playTimer);
+                        playTimer = window.setTimeout(function () { go(1); }, intervalSeconds() * 1000);
+                    }
+                }
             });
         }
     }
@@ -810,9 +823,10 @@
     function schedule() {
         window.clearTimeout(playTimer);
         if (state.playing) {
-            var ms = intervalSeconds() * 1000;
-            if (isMovie()) { ms = (Math.max(state.current.photo.duration || 0, 5) + 3) * 1000; } // filet : la fin de la vidéo fait avancer
-            playTimer = window.setTimeout(function () { go(1); }, ms);
+            // Une vidéo en lecture n'a pas de minuterie : c'est sa fin (onVideoEnded) qui fait avancer. Si elle ne démarre
+            // pas (lecture refusée, en pause), elle reste affichée tant qu'on ne la lance pas.
+            if (isMovie()) { return; }
+            playTimer = window.setTimeout(function () { go(1); }, intervalSeconds() * 1000);
         }
     }
 
@@ -994,17 +1008,34 @@
 
     // C'est la visionneuse (un <div>) qui passe en plein écran : ses boîtes de réglages y restent
     // affichables, ce qui est impossible si le plein écran portait sur un <dialog> modal.
-    function toggleFullscreen() {
-        var exit = document.exitFullscreen || document.webkitExitFullscreen;
+    function enterFullscreen() {
         var request = viewer.requestFullscreen || viewer.webkitRequestFullscreen;
+        if (!request || fullscreenElement()) { return; }
         try {
-            if (fullscreenElement()) {
-                if (exit) { exit.call(document); }
-            } else if (request) {
-                var result = request.call(viewer);
-                if (result && result.catch) { result.catch(function () { /* refusé : sans effet */ }); }
-            }
-        } catch (e) { /* ignoré */ }
+            var result = request.call(viewer);
+            if (result && result.catch) { result.catch(function () { state.wantFullscreen = true; /* refusé : au prochain toucher */ }); }
+        } catch (e) { state.wantFullscreen = true; }
+    }
+
+    function exitFullscreen() {
+        var exit = document.exitFullscreen || document.webkitExitFullscreen;
+        try { if (fullscreenElement() && exit) { exit.call(document); } } catch (e) { /* ignoré */ }
+    }
+
+    function toggleFullscreen() {
+        if (fullscreenElement()) { exitFullscreen(); } else { enterFullscreen(); }
+    }
+
+    // Téléphone ou tablette : le paysage passe en plein écran, le portrait en sort (comme une vidéo YouTube).
+    // Un changement d'orientation n'est pas un geste de l'utilisateur et le navigateur peut refuser : on réessaie
+    // alors au prochain toucher de l'image.
+    var touchDevice = window.matchMedia ? window.matchMedia('(pointer: coarse)') : { matches: false };
+    var landscape = window.matchMedia ? window.matchMedia('(orientation: landscape)') : { matches: false };
+
+    function followOrientation() {
+        if (!isOpen() || !touchDevice.matches) { return; }
+        if (landscape.matches) { state.wantFullscreen = false; enterFullscreen(); }
+        else { state.wantFullscreen = false; exitFullscreen(); }
     }
 
     function updateFullscreenButton() {
@@ -1087,6 +1118,7 @@
         updatePlayButton();
         wake(kind || 'keyboard'); // à l'ouverture, les contrôles sont visibles pendant 5 s
         show(index, false);
+        if (pushState && touchDevice.matches && landscape.matches) { enterFullscreen(); } // ouvert en paysage sur un téléphone
     }
 
     function closeViewer() {
@@ -1493,6 +1525,7 @@
         viewer.addEventListener('pointermove', function () { wake('mouse'); });
         viewer.addEventListener('pointerdown', function (event) {
             if (event.pointerType !== 'touch' && el.stage.contains(event.target)) { hideControlsNow(); } // clic sur l'image : on masque
+            else if (event.pointerType === 'touch' && el.stage.contains(event.target)) { state.lastInput = 'touch'; } // toucher : décidé au relâchement
             else { wake(event.pointerType === 'touch' ? 'touch' : 'mouse'); }
             swipe.start(event);
         });
@@ -1501,6 +1534,8 @@
             if (state.lastInput === 'keyboard') { wake('keyboard'); }
         });
         el.top.addEventListener('pointerdown', function () { state.selectOpen = false; });
+        if (landscape.addEventListener) { landscape.addEventListener('change', followOrientation); }
+        el.bigplay.addEventListener('click', toggleVideo);
         document.addEventListener('fullscreenchange', updateFullscreenButton);
         document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
         window.addEventListener('popstate', function () {
@@ -1531,14 +1566,20 @@
         var origin = null;
         return {
             start: function (event) {
-                origin = event.pointerType === 'mouse' || event.target.closest('dialog') ? null : { x: event.clientX, y: event.clientY };
+                origin = event.pointerType === 'mouse' || event.target.closest('dialog') ? null : { x: event.clientX, y: event.clientY, t: Date.now() };
             },
             end: function (event) {
                 if (!origin) { return; }
                 var dx = event.clientX - origin.x;
                 var dy = event.clientY - origin.y;
+                var tap = Math.abs(dx) < 12 && Math.abs(dy) < 12 && Date.now() - origin.t < 600;
                 origin = null;
-                if (Math.abs(dx) > 60 && Math.abs(dy) < 60) { go(dx < 0 ? 1 : -1); }
+                if (Math.abs(dx) > 60 && Math.abs(dy) < 60) { go(dx < 0 ? 1 : -1); return; }
+                // Toucher bref sur l'image : comme un clic (les contrôles se masquent), puis réapparaissent au toucher suivant.
+                if (tap && event.pointerType === 'touch' && el.stage.contains(event.target) && !event.target.closest('#viewer-bigplay')) {
+                    if (state.wantFullscreen && landscape.matches && !fullscreenElement()) { state.wantFullscreen = false; enterFullscreen(); }
+                    if (viewer.classList.contains('is-idle')) { wake('touch'); } else { hideControlsNow(); }
+                }
             }
         };
     })();

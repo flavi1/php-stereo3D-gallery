@@ -91,6 +91,7 @@
  "login_submit": "Log in",
  "login_failed": "Wrong password.",
  "logout": "Log out",
+ "update_lib": "Update the gallery",
  "back_gallery": "Back to the gallery",
  "viewer_label": "Photo viewer",
  "viewer_slide": "slide",

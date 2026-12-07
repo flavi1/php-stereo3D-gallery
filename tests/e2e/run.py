@@ -14,11 +14,11 @@ import os
 import re
 import shutil
 import socket
+import time
 import subprocess
 import sys
 import tempfile
 import wave
-import time
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -1000,6 +1000,17 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     c.check(vs[0]["src"] and not vs[1]["src"], "2D : l'autre œil ne charge rien")
     c.check(page.is_visible("#viewer-vplay") and page.is_visible("#viewer-seek") and page.is_visible("#viewer-time"), "contrôles vidéo visibles")
     c.check(vs[0]["paused"] and "0:00" in page.inner_text("#viewer-time"), "la vidéo démarre en pause")
+    c.check(page.is_visible("#viewer-bigplay"), "vidéo à l'arrêt : symbole lecture au centre")
+    tap = "() => { const st = document.getElementById('viewer-stage'); ['pointerdown', 'pointerup'].forEach(t => st.dispatchEvent(new PointerEvent(t, {pointerType: 'touch', clientX: 200, clientY: 200, bubbles: true}))); }"
+    page.evaluate(tap)
+    c.check(page.evaluate("() => document.getElementById('viewer').classList.contains('is-idle')"), "toucher l'image : les contrôles se masquent comme au clic")
+    page.evaluate(tap)
+    c.check(not page.evaluate("() => document.getElementById('viewer').classList.contains('is-idle')"), "second toucher : les contrôles reviennent")
+    page.click("#viewer-bigplay")
+    page.wait_for_function("() => document.querySelector('#viewer-svg video').currentTime > 0.3")
+    c.check(not page.is_visible("#viewer-bigplay"), "vidéo en lecture : symbole masqué")
+    page.mouse.move(300, 300)
+    page.click("#viewer-vplay")
     page.click("#viewer-vplay")
     page.wait_for_function("() => document.querySelector('#viewer-svg video').currentTime > 0.4")
     c.check(page.get_attribute("#viewer-vplay", "aria-label") == "Mettre la vidéo en pause", "bouton : pause proposée pendant la lecture")
@@ -1054,12 +1065,29 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     page.locator("a.thumb").first.click()
     page.wait_for_function("() => !document.querySelector('#viewer').hidden && !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
     page.evaluate("() => { const s = document.getElementById('settings-mode'); s.value = '2d'; s.dispatchEvent(new Event('change')); }")
+    t_start = time.time()
     page.click("#viewer-play")
     page.wait_for_function("() => document.querySelector('#viewer-svg video').currentTime > 0.3")
     c.check(page.inner_text("#viewer-title").startswith("Photo 1"), "diaporama : la vidéo se lance seule et reste affichée")
     page.wait_for_function("() => document.querySelector('#viewer-title').textContent.startsWith('Photo 2')", timeout=10000)
+    c.check(time.time() - t_start < 6, f"diaporama : la vidéo est lue jusqu'au bout puis passe à la suite, sans minuterie de photo ({time.time() - t_start:.1f} s)")
     c.check(True, "diaporama : à la fin de la vidéo, passage à la suivante")
     page.click("#viewer-close")
+
+    # téléphone : paysage → plein écran, portrait → on en sort
+    mctx = browser.new_context(viewport={"width": 800, "height": 400}, is_mobile=True, has_touch=True, locale="fr-FR")
+    mpage = mctx.new_page()
+    mpage.goto(f"{base}?dir=2026/12/02")
+    mpage.wait_for_function("() => [...document.images].every(i => i.complete)")
+    mpage.locator("a.thumb").first.tap()
+    mpage.wait_for_function("() => !document.querySelector('#viewer').hidden")
+    mpage.wait_for_timeout(400)
+    c.check(mpage.evaluate("() => matchMedia('(pointer: coarse)').matches"), "contexte tactile détecté")
+    c.check(mpage.evaluate("() => !!document.fullscreenElement"), "téléphone ouvert en paysage : plein écran")
+    mpage.set_viewport_size({"width": 400, "height": 800})
+    mpage.wait_for_function("() => !document.fullscreenElement", timeout=3000)
+    c.check(True, "passage en portrait : sortie du plein écran")
+    mctx.close()
 
     r = page.request.get(base + "2026/12/02/09_00_00.webm", headers={"Range": "bytes=0-99"})
     c.check(r.status == 206 and r.headers.get("content-range", "").startswith("bytes 0-99/") and len(r.body()) == 100, "plage d'octets : 206 et 100 octets")

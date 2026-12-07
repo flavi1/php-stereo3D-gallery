@@ -91,6 +91,7 @@
  "login_submit": "Se connecter",
  "login_failed": "Mot de passe incorrect.",
  "logout": "Se déconnecter",
+ "update_lib": "Mettre à jour la galerie",
  "back_gallery": "Retour à la galerie",
  "viewer_label": "Visionneuse de photos",
  "viewer_slide": "diapositive",

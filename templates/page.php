@@ -2,7 +2,7 @@
 /**
  * Gabarit de la page. Variables : $t (textes), $title, $pageTitle, $rel, $mode (dir|range|show), $crumbs, $folders,
  * $photos, $sections, $notice, $from, $to, $days, $slideshow, $reopen, $slideshows, $isEditor, $share,
- * $editorAuth, $canWrite, $music, $helpDir, $helpId, $helpRoot, $modes, $data, $assetVersion ; helpers : $e (échapper), $q (chemin dans une URL), $fmt (remplacer {n}).
+ * $editorAuth, $canWrite, $canUpdate, $music, $helpDir, $helpId, $helpRoot, $modes, $data, $assetVersion ; helpers : $e (échapper), $q (chemin dans une URL), $fmt (remplacer {n}).
  *
  * @var array<string, string> $t
  */
@@ -61,6 +61,11 @@ foreach ($modes as $displayMode) {
         <p class="site-header__auth"><a href="?login"><?= $e($t['login']) ?></a></p>
     <?php elseif ($isEditor) : ?>
         <p class="site-header__auth"><span class="badge-editor"><?= $e($t['editor_mode']) ?></span></p>
+    <?php endif; ?>
+    <?php if (!empty($canUpdate)) : ?>
+        <form method="post" action="?update" class="site-header__auth">
+            <button type="submit" class="btn"><?= $e($t['update_lib']) ?></button>
+        </form>
     <?php endif; ?>
 </header>
 
@@ -223,6 +228,7 @@ foreach ($modes as $displayMode) {
                 <title id="viewer-alt"></title>
             </svg>
             <p id="viewer-error" class="viewer__error" hidden></p>
+            <button type="button" id="viewer-bigplay" class="viewer__bigplay" tabindex="-1" aria-hidden="true" hidden><span aria-hidden="true">▶</span></button>
             <div id="viewer-loading" class="viewer__loading" role="status" hidden><span class="viewer__spinner" aria-hidden="true"></span><span class="sr-only"><?= $e($t['loading']) ?></span></div>
         </div>
 

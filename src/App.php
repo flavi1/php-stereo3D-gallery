@@ -17,7 +17,9 @@ use Throwable;
  *     (connexion par mot de passe). Seul l'éditeur crée, modifie ou supprime des diaporamas ;
  *   - slideshowDir : dossier des fichiers « *.diaporama.json » (par défaut la racine de la galerie) ;
  *   - share : proposer le partage d'un diaporama par son lien (vrai par défaut ; faux en local) ;
- *   - maxRangePhotos : plafond du nombre de photos d'une période (5000 par défaut).
+ *   - maxRangePhotos : plafond du nombre de photos d'une période (5000 par défaut) ;
+ *   - libDir : dossier de la bibliothèque (dépôt git). Si présent, l'éditeur voit un bouton « Mettre à jour la
+ *     galerie » qui lance « git pull --ff-only » dans ce dossier.
  */
 final class App
 {
@@ -397,6 +399,7 @@ final class App
             'share' => $share,
             'editorAuth' => $editorAuth,
             'canWrite' => $isEditor && $store->writable(),
+            'canUpdate' => $isEditor && Updater::available((string) ($options['libDir'] ?? '')),
             'modes' => Messages::modes(),
             'lang' => $lang,
             'languages' => Messages::LANGUAGES,
@@ -513,6 +516,9 @@ final class App
         if (isset($get['login']) || isset($get['logout'])) {
             return self::authentication($get, $server, $options, $body);
         }
+        if (isset($get['update'])) {
+            return self::update($server, $options);
+        }
         $api = (string) ($get['api'] ?? '');
         if (!in_array($api, ['save', 'delete'], true)) {
             return self::text(404, 'Page introuvable.');
@@ -548,6 +554,23 @@ final class App
             return self::json($status, ['error' => $result['error']]);
         }
         return self::json(200, ['ok' => true, 'id' => $result['id'], 'slideshows' => $store->all()]);
+    }
+
+    private static function update(array $server, array $options): Response
+    {
+        $lib = (string) ($options['libDir'] ?? '');
+        if ($lib === '') {
+            return self::text(404, 'Page introuvable.');
+        }
+        if (!self::isEditor($options)) {
+            return self::text(403, 'Réservé à l\'éditeur.');
+        }
+        if (!self::sameOrigin($server)) {
+            return self::text(400, 'Requête refusée.');
+        }
+        $result = Updater::run($lib);
+        return self::text($result['ok'] ? 200 : 500, ($result['ok'] ? "Mise à jour terminée.\n\n" : "Échec de la mise à jour.\n\n")
+            . $result['output'] . "\n\nRechargez la galerie (Ctrl+F5).", ['Cache-Control' => 'no-store']);
     }
 
     private static function authentication(array $get, array $server, array $options, string $body): Response

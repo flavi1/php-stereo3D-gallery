@@ -695,6 +695,36 @@ check(substr_count($r->body, '</script>') === 5, 'le JSON embarqué ne peut pas 
 preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', $r->body, $m);
 check(is_array(json_decode($m[1], true)), 'JSON embarqué valide malgré les noms hostiles');
 
+// Mise à jour de la bibliothèque (git pull --ff-only), réservée à l'éditeur
+$ut = sys_get_temp_dir() . '/s3d-upd-' . getmypid();
+mkdir($ut);
+$git = static fn (string $args) => shell_exec("cd " . escapeshellarg($ut) . " && git -c user.email=t@t -c user.name=t $args 2>&1");
+$git('init -q --bare origin.git');
+$git('clone -q origin.git work');
+file_put_contents("$ut/work/a.txt", "1");
+$git('-C work add -A');
+$git('-C work commit -qm un');
+$git('-C work push -q origin HEAD');
+$git('clone -q origin.git lib');
+file_put_contents("$ut/work/a.txt", "2");
+$git('-C work commit -qam deux');
+$git('-C work push -q origin HEAD');
+$up = Stereo3DGallery\Updater::run("$ut/lib");
+check($up['ok'] && file_get_contents("$ut/lib/a.txt") === '2', 'Updater : git pull récupère le dernier commit (' . $up['output'] . ')');
+check(!Stereo3DGallery\Updater::run("$ut/absent")['ok'] && !Stereo3DGallery\Updater::available(''), 'Updater : dossier sans dépôt refusé');
+$upPost = ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/index.php', 'HTTP_HOST' => 'galerie.test'];
+same(404, App::respond(['update' => ''], $upPost, $root, $oe)->status, 'update sans libDir : introuvable');
+same(403, App::respond(['update' => ''], $upPost, $root, $o + ['libDir' => "$ut/lib"])->status, 'update : visiteur refusé');
+same(400, App::respond(['update' => ''], $upPost + ['HTTP_ORIGIN' => 'https://autre.test'], $root, $oe + ['libDir' => "$ut/lib"])->status, 'update : origine étrangère refusée');
+file_put_contents("$ut/work/a.txt", "3");
+$git('-C work commit -qam trois');
+$git('-C work push -q origin HEAD');
+$r = App::respond(['update' => ''], $upPost, $root, $oe + ['libDir' => "$ut/lib"]);
+check($r->status === 200 && file_get_contents("$ut/lib/a.txt") === '3', 'update : l\'éditeur met à jour la bibliothèque');
+check(str_contains(App::respond(['dir' => ''], ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'galerie.test'], $root, $oe + ['libDir' => "$ut/lib"])->body, 'action="?update"'), 'bouton de mise à jour affiché à l\'éditeur');
+check(!str_contains(App::respond(['dir' => ''], ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'galerie.test'], $root, $o + ['libDir' => "$ut/lib"])->body, 'action="?update"'), 'bouton de mise à jour absent pour un visiteur');
+removeTree($ut);
+
 // Content-Length : omis pour les textes (compression en aval → NS_ERROR_NET_PARTIAL_TRANSFER), gardé pour les médias
 $declares = static function (int $status, string $type): bool {
     $m = new ReflectionMethod(Stereo3DGallery\Response::class, 'declaresLength');
