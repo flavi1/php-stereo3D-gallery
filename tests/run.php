@@ -725,6 +725,13 @@ check(str_contains(App::respond(['dir' => ''], ['REQUEST_METHOD' => 'GET', 'HTTP
 check(!str_contains(App::respond(['dir' => ''], ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'galerie.test'], $root, $o + ['libDir' => "$ut/lib"])->body, 'action="?update"'), 'bouton de mise à jour absent pour un visiteur');
 removeTree($ut);
 
+// ?viewmode= : mode d'affichage demandé par l'adresse
+$vmData = static fn (array $get) => json_decode((string) preg_replace('#^.*<script type="application/json" id="gallery-data">(.*?)</script>.*$#s', '$1', App::respond($get, ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'galerie.test'], $root, $o)->body), true); 
+$vm = static fn (array $get) => array_key_exists('viewmode', $d = $vmData($get)) ? $d['viewmode'] : 'absent';
+same('ana-rc', $vm(['viewmode' => 'ana-rc']), 'viewmode=ana-rc transmis à la visionneuse');
+same(null, $vm(['viewmode' => 'inconnu']), 'viewmode inconnu ignoré');
+same(null, $vm(['viewmode' => ['ana-rc']]), 'viewmode non textuel ignoré');
+
 // Content-Length : omis pour les textes (compression en aval → NS_ERROR_NET_PARTIAL_TRANSFER), gardé pour les médias
 $declares = static function (int $status, string $type): bool {
     $m = new ReflectionMethod(Stereo3DGallery\Response::class, 'declaresLength');

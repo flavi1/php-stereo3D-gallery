@@ -408,6 +408,7 @@ final class App
                 'photos' => $photos, 'i18n' => $js, 'modeLabels' => $modeLabels,
                 'editor' => $isEditor, 'share' => $share, 'canWrite' => $isEditor && $store->writable(),
                 'slideshow' => $slideshow, 'slideshows' => $slideshows, 'mode' => $mode, 'music' => $music,
+                'viewmode' => self::viewMode($get),
                 'range' => $mode === 'range' ? ['from' => $from, 'to' => $to, 'excluded' => array_values(array_map(
                     static fn (array $d): string => $d['date'],
                     array_filter($days, static fn (array $d): bool => !$d['included'])
@@ -554,6 +555,18 @@ final class App
             return self::json($status, ['error' => $result['error']]);
         }
         return self::json(200, ['ok' => true, 'id' => $result['id'], 'slideshows' => $store->all()]);
+    }
+
+    /** Mode d'affichage demandé par « ?viewmode=ana-rc » (identifiant d'un mode connu), ou null. */
+    private static function viewMode(array $get): ?string
+    {
+        $wanted = $get['viewmode'] ?? null;
+        foreach (Messages::modes() as $mode) {
+            if ($wanted === $mode['id']) {
+                return $mode['id'];
+            }
+        }
+        return null;
     }
 
     private static function update(array $server, array $options): Response

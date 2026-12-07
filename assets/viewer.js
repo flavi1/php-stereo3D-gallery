@@ -125,8 +125,12 @@
 
     function savePrefs() {
         try {
+            var mode = state.mode;
+            if (state.modeFromUrl) { // mode imposé par « ?viewmode= » : on garde celui que l'utilisateur avait enregistré
+                mode = (JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')).mode;
+            }
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                mode: state.mode, swap: state.swap, renderer: state.renderer, converge: state.converge, intervalIndex: state.intervalIndex,
+                mode: mode, swap: state.swap, renderer: state.renderer, converge: state.converge, intervalIndex: state.intervalIndex,
                 profile: state.profile, profileCanvas: state.profileCanvas
             }));
         } catch (e) { /* ignoré */ }
@@ -911,6 +915,7 @@
 
     function setMode(mode, announce) {
         state.mode = mode;
+        if (announce) { state.modeFromUrl = false; } // choix explicite de l'utilisateur : il devient la préférence
         el.mode.value = mode;
         el.dlFormat.value = mode; // le téléchargement suit l'affichage tant qu'on n'a pas choisi un autre format
         syncProfileBox();
@@ -1438,6 +1443,7 @@
         if (started) { return; }
         started = true;
         loadPrefs();
+        if (data.viewmode && modeLabels[data.viewmode]) { state.mode = data.viewmode; state.modeFromUrl = true; } // « ?viewmode=… » : pour cette page, sans toucher aux préférences enregistrées
         if (data.slideshow && data.slideshow.interval) { // la vitesse enregistrée avec le diaporama, sans toucher aux préférences
             var wanted = L.INTERVALS.indexOf(data.slideshow.interval);
             if (wanted >= 0) { state.intervalIndex = wanted; }

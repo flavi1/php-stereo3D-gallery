@@ -172,6 +172,7 @@ def main() -> int:
             run_selection_checks(browser, c, args, base, gallery, tmp, env)
             run_video_checks(browser, c, args, base)
             run_loading_checks(browser, c, args, base)
+            run_viewmode_checks(browser, c, args, base)
             run_language_checks(browser, c, args, base)
             browser.close()
     finally:
@@ -1095,6 +1096,23 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     c.check(r.status == 200 and r.headers.get("accept-ranges") == "bytes" and r.headers.get("content-type") == "video/webm", "vidéo entière : 200, Accept-Ranges, type MIME")
     ctx.close()
     c.check(not errors, f"aucune erreur console/JS (vidéo) {errors[:3] if errors else ''}")
+
+
+def run_viewmode_checks(browser, c: Checker, args, base: str) -> None:
+    """?viewmode= : mode choisi à l'ouverture, sans écraser les préférences enregistrées."""
+    print("Paramètre viewmode")
+    ctx = browser.new_context(viewport=VIEW, locale="fr-FR")
+    page = ctx.new_page()
+    page.goto(f"{base}?dir=2026/11/30&viewmode=ana-rc")
+    page.locator("a.thumb").first.click()
+    page.wait_for_function("() => !document.querySelector('#viewer').hidden && !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    c.check(page.input_value("#settings-mode") == "ana-rc", "?viewmode=ana-rc : mode rouge/cyan à l'ouverture")
+    c.check(page.evaluate("() => !JSON.parse(localStorage.getItem('stereo3d-gallery') || '{}').mode"), "?viewmode : préférences enregistrées intactes")
+    page.goto(f"{base}?dir=2026/11/30&viewmode=nimporte")
+    page.locator("a.thumb").first.click()
+    page.wait_for_function("() => !document.querySelector('#viewer').hidden")
+    c.check(page.input_value("#settings-mode") != "ana-rc", "?viewmode inconnu : ignoré")
+    ctx.close()
 
 
 def run_language_checks(browser, c: Checker, args, base: str) -> None:
