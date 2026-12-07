@@ -1535,7 +1535,9 @@
             else { wake(event.pointerType === 'touch' ? 'touch' : 'mouse'); }
             swipe.start(event);
         });
+        viewer.addEventListener('pointermove', swipe.move);
         viewer.addEventListener('pointerup', swipe.end);
+        viewer.addEventListener('pointercancel', swipe.cancel);
         viewer.addEventListener('focusin', function () {
             if (state.lastInput === 'keyboard') { wake('keyboard'); }
         });
@@ -1568,25 +1570,45 @@
     }
 
     // Balayage tactile gauche/droite pour changer de photo.
+    // Glisser pour changer d'image : un balayage horizontal vers la gauche passe à la suivante, vers la droite à la
+    // précédente (doigt, stylet, ou souris sur l'image). Un toucher bref masque ou ramène les contrôles.
     var swipe = (function () {
         var origin = null;
+        var last = null;
+
+        function finish(x, y, event, cancelled) {
+            if (!origin) { return; }
+            var dx = x - origin.x;
+            var dy = y - origin.y;
+            var elapsed = Date.now() - origin.t;
+            var tap = !cancelled && Math.abs(dx) < 12 && Math.abs(dy) < 12 && elapsed < 600;
+            origin = null;
+            last = null;
+            var ax = Math.abs(dx);
+            // Assez long et plutôt horizontal ; une secousse rapide compte dès 35 px.
+            if ((ax > 60 || (ax > 35 && elapsed < 250)) && ax > 1.5 * Math.abs(dy)) { go(dx < 0 ? 1 : -1); return; }
+            // Toucher bref sur l'image : comme un clic (les contrôles se masquent), puis réapparaissent au toucher suivant.
+            if (tap && event.pointerType === 'touch' && el.stage.contains(event.target) && !event.target.closest('#viewer-bigplay')) {
+                if (state.wantFullscreen && landscape.matches && !fullscreenElement()) { state.wantFullscreen = false; enterFullscreen(); }
+                if (viewer.classList.contains('is-idle')) { wake('touch'); } else { hideControlsNow(); }
+            }
+        }
+
         return {
             start: function (event) {
-                origin = event.pointerType === 'mouse' || event.target.closest('dialog') ? null : { x: event.clientX, y: event.clientY, t: Date.now() };
-            },
-            end: function (event) {
-                if (!origin) { return; }
-                var dx = event.clientX - origin.x;
-                var dy = event.clientY - origin.y;
-                var tap = Math.abs(dx) < 12 && Math.abs(dy) < 12 && Date.now() - origin.t < 600;
                 origin = null;
-                if (Math.abs(dx) > 60 && Math.abs(dy) < 60) { go(dx < 0 ? 1 : -1); return; }
-                // Toucher bref sur l'image : comme un clic (les contrôles se masquent), puis réapparaissent au toucher suivant.
-                if (tap && event.pointerType === 'touch' && el.stage.contains(event.target) && !event.target.closest('#viewer-bigplay')) {
-                    if (state.wantFullscreen && landscape.matches && !fullscreenElement()) { state.wantFullscreen = false; enterFullscreen(); }
-                    if (viewer.classList.contains('is-idle')) { wake('touch'); } else { hideControlsNow(); }
-                }
-            }
+                if (!event.isPrimary || event.target.closest('dialog, input, select, textarea, button:not(#viewer-bigplay)')) { return; }
+                // à la souris, seulement sur l'image (les barres de contrôle gardent leurs clics)
+                if (event.pointerType === 'mouse' && (event.button !== 0 || !el.stage.contains(event.target))) { return; }
+                origin = { x: event.clientX, y: event.clientY, t: Date.now() };
+                last = { x: event.clientX, y: event.clientY };
+            },
+            move: function (event) {
+                if (origin && event.isPrimary) { last = { x: event.clientX, y: event.clientY }; }
+            },
+            end: function (event) { if (origin && event.isPrimary) { finish(event.clientX, event.clientY, event, false); } },
+            // Le navigateur reprend le geste (défilement, retour arrière…) : on juge d'après le dernier point connu.
+            cancel: function (event) { if (origin && last) { finish(last.x, last.y, event, true); } else { origin = null; } }
         };
     })();
 

@@ -109,6 +109,9 @@ html.has-viewer { overflow: hidden; }
 }
 .viewer__error[hidden] { display: none; }
 
+/* Le balayage est géré par la visionneuse : le navigateur ne doit pas en faire un défilement ou un zoom. */
+.viewer__stage { touch-action: none; }
+
 /* Symbole « lecture » au centre d'une vidéo à l'arrêt : la distingue d'une simple image. */
 .viewer__bigplay {
     position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2;

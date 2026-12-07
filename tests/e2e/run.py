@@ -172,6 +172,7 @@ def main() -> int:
             run_selection_checks(browser, c, args, base, gallery, tmp, env)
             run_video_checks(browser, c, args, base)
             run_loading_checks(browser, c, args, base)
+            run_swipe_checks(browser, c, args, base)
             run_viewmode_checks(browser, c, args, base)
             run_language_checks(browser, c, args, base)
             browser.close()
@@ -1002,7 +1003,7 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     c.check(page.is_visible("#viewer-vplay") and page.is_visible("#viewer-seek") and page.is_visible("#viewer-time"), "contrôles vidéo visibles")
     c.check(vs[0]["paused"] and "0:00" in page.inner_text("#viewer-time"), "la vidéo démarre en pause")
     c.check(page.is_visible("#viewer-bigplay"), "vidéo à l'arrêt : symbole lecture au centre")
-    tap = "() => { const st = document.getElementById('viewer-stage'); ['pointerdown', 'pointerup'].forEach(t => st.dispatchEvent(new PointerEvent(t, {pointerType: 'touch', clientX: 200, clientY: 200, bubbles: true}))); }"
+    tap = "() => { const st = document.getElementById('viewer-stage'); ['pointerdown', 'pointerup'].forEach(t => st.dispatchEvent(new PointerEvent(t, {pointerType: 'touch', isPrimary: true, clientX: 200, clientY: 200, bubbles: true}))); }"
     page.evaluate(tap)
     c.check(page.evaluate("() => document.getElementById('viewer').classList.contains('is-idle')"), "toucher l'image : les contrôles se masquent comme au clic")
     page.evaluate(tap)
@@ -1096,6 +1097,54 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     c.check(r.status == 200 and r.headers.get("accept-ranges") == "bytes" and r.headers.get("content-type") == "video/webm", "vidéo entière : 200, Accept-Ranges, type MIME")
     ctx.close()
     c.check(not errors, f"aucune erreur console/JS (vidéo) {errors[:3] if errors else ''}")
+
+
+def run_swipe_checks(browser, c: Checker, args, base: str) -> None:
+    """Glisser pour passer à l'image précédente ou suivante."""
+    print("Balayage")
+    ctx = browser.new_context(viewport=VIEW, locale="fr-FR")
+    page = ctx.new_page()
+    page.goto(f"{base}?dir=2026/11/30")
+    page.locator("a.thumb").first.click()
+    page.wait_for_function("() => !document.querySelector('#viewer').hidden")
+    title = lambda: page.inner_text("#viewer-title")
+    page.wait_for_function("() => document.querySelector('#viewer-title').textContent.length > 0")
+    first = title()
+
+    def drag(kind, x0, y0, x1, y1, target="#viewer-stage", wait=0, cancel=False):
+        page.evaluate("""([kind, x0, y0, x1, y1, target, wait, cancel]) => new Promise(done => {
+            const el = document.querySelector(target);
+            const fire = (type, x, y) => el.dispatchEvent(new PointerEvent(type, {pointerType: kind, isPrimary: true, button: 0, clientX: x, clientY: y, bubbles: true}));
+            fire('pointerdown', x0, y0);
+            fire('pointermove', (x0 + x1) / 2, (y0 + y1) / 2);
+            fire('pointermove', x1, y1);
+            setTimeout(() => { fire(cancel ? 'pointercancel' : 'pointerup', x1, y1); done(); }, wait);
+        })""", [kind, x0, y0, x1, y1, target, wait, cancel])
+        page.wait_for_timeout(250)
+
+    drag("touch", 300, 300, 150, 310, wait=300)
+    second = title()
+    c.check(second != first, f"balayage vers la gauche : image suivante ({first!r} → {second!r})")
+    drag("touch", 150, 300, 300, 290, wait=300)
+    c.check(title() == first, "balayage vers la droite : image précédente")
+    drag("touch", 300, 300, 270, 300, wait=400)
+    c.check(title() == first, "glissement trop court et lent : ignoré")
+    drag("touch", 300, 300, 150, 520, wait=300)
+    c.check(title() == first, "glissement surtout vertical : ignoré")
+    drag("touch", 300, 300, 255, 300, wait=60)
+    c.check(title() != first, "secousse rapide de 45 px : image suivante")
+    drag("touch", 255, 300, 400, 300, wait=300)
+    c.check(title() == first, "retour à l'image précédente")
+    drag("touch", 300, 300, 120, 300, wait=200, cancel=True)
+    c.check(title() != first, "geste repris par le navigateur (pointercancel) : jugé sur le dernier point")
+    drag("touch", 120, 300, 300, 300, wait=200)
+    drag("mouse", 300, 300, 120, 300, wait=200)
+    c.check(title() != first, "glisser à la souris sur l'image : image suivante")
+    drag("mouse", 120, 300, 300, 300, wait=200)
+    page.mouse.move(300, 300)
+    drag("touch", 300, 300, 120, 300, target="#viewer-close", wait=200)
+    c.check(title() == first, "glisser à partir d'un bouton : ignoré")
+    ctx.close()
 
 
 def run_viewmode_checks(browser, c: Checker, args, base: str) -> None:
