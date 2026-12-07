@@ -695,6 +695,16 @@ check(substr_count($r->body, '</script>') === 5, 'le JSON embarqué ne peut pas 
 preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', $r->body, $m);
 check(is_array(json_decode($m[1], true)), 'JSON embarqué valide malgré les noms hostiles');
 
+// Content-Length : omis pour les textes (compression en aval → NS_ERROR_NET_PARTIAL_TRANSFER), gardé pour les médias
+$declares = static function (int $status, string $type): bool {
+    $m = new ReflectionMethod(Stereo3DGallery\Response::class, 'declaresLength');
+    return $m->invoke(new Stereo3DGallery\Response($status, ['Content-Type' => $type], null, __FILE__));
+};
+check(!$declares(200, 'application/javascript; charset=utf-8'), 'JS : pas de Content-Length (compression en aval possible)');
+check(!$declares(200, 'text/css; charset=utf-8'), 'CSS : pas de Content-Length');
+check($declares(200, 'image/jpeg') && $declares(200, 'video/mp4'), 'médias : Content-Length conservé');
+check($declares(206, 'video/mp4'), 'plage 206 : Content-Length conservé');
+
 removeTree($root);
 removeTree($outside);
 removeTree($cache);

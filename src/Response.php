@@ -29,7 +29,9 @@ final class Response
         }
         if ($this->file !== null) {
             $length = $this->length ?? ((int) filesize($this->file) - $this->offset);
-            header('Content-Length: ' . $length);
+            if ($this->declaresLength()) {
+                header('Content-Length: ' . $length);
+            }
             $in = fopen($this->file, 'rb');
             if ($in === false) {
                 return;
@@ -47,5 +49,24 @@ final class Response
             return;
         }
         echo $this->body ?? '';
+    }
+
+    /**
+     * Faut-il annoncer la taille du fichier ? Pas pour les textes (JS, CSS, HTML, JSON, SVG) ni quand PHP compresse
+     * lui-même : une compression faite après coup (mod_deflate, hébergeur mutualisé, proxy, zlib.output_compression)
+     * raccourcit le corps sans corriger notre Content-Length, et Firefox signale alors NS_ERROR_NET_PARTIAL_TRANSFER.
+     * Sans Content-Length, le serveur répond en flux (chunked) et tout reste cohérent. Les médias (images, vidéos,
+     * plages 206) gardent leur taille : le navigateur en a besoin pour la barre de lecture et les reprises.
+     */
+    private function declaresLength(): bool
+    {
+        if ($this->status === 206) {
+            return true;
+        }
+        if (filter_var(ini_get('zlib.output_compression'), FILTER_VALIDATE_BOOLEAN) || in_array('ob_gzhandler', ob_list_handlers(), true)) {
+            return false;
+        }
+        $type = strtolower($this->headers['Content-Type'] ?? '');
+        return preg_match('#^(text/|application/(javascript|json|xml)|image/svg)#', $type) !== 1;
     }
 }
