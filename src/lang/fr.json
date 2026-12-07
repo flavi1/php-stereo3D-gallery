@@ -156,6 +156,7 @@
  "js.swap_off": "Yeux dans l’ordre normal",
  "js.load_error": "Impossible de charger cette photo.",
  "js.loading": "Chargement de la photo…",
+ "js.preset_rc-ecran": "Rouge/cyan calibré (par défaut)",
  "js.preset_rc-dubois": "Rouge/cyan optimisé (Dubois)",
  "js.preset_rc-color": "Rouge/cyan couleur",
  "js.preset_rc-gray": "Rouge/cyan noir et blanc",

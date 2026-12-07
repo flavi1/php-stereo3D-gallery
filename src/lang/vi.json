@@ -156,6 +156,7 @@
  "js.swap_off": "Mắt theo thứ tự thường",
  "js.load_error": "Không tải được ảnh này.",
  "js.loading": "Đang tải ảnh…",
+ "js.preset_rc-ecran": "Đỏ/lục lam đã hiệu chỉnh (mặc định)",
  "js.preset_rc-dubois": "Đỏ/lục lam tối ưu (Dubois)",
  "js.preset_rc-color": "Đỏ/lục lam có màu",
  "js.preset_rc-gray": "Đỏ/lục lam đen trắng",

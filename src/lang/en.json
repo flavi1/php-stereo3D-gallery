@@ -156,6 +156,7 @@
  "js.swap_off": "Eyes in normal order",
  "js.load_error": "This photo could not be loaded.",
  "js.loading": "Loading the photo…",
+ "js.preset_rc-ecran": "Red/cyan calibrated (default)",
  "js.preset_rc-dubois": "Red/cyan optimised (Dubois)",
  "js.preset_rc-color": "Red/cyan colour",
  "js.preset_rc-gray": "Red/cyan black and white",

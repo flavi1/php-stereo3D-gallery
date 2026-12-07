@@ -392,3 +392,14 @@ test('exportPlan : un rendu trop grand est réduit (dimensions paires)', () => {
     const p = L.exportPlan('hsbs', 16000, 9000, 'parallel');
     assert.ok(p.width * p.height <= 36e6 + 1e5 && p.width % 2 === 0 && p.height % 2 === 0, JSON.stringify(p));
 });
+
+test('rc-ecran : préréglage par défaut rouge/cyan, identique au réglage personnel de référence', () => {
+    assert.equal(L.DEFAULT_PRESET.rc, 'rc-ecran');
+    assert.equal(L.PRESET_IDS[0], 'rc-ecran');
+    const custom = L.normalizeProfile({ id: 'custom-x', name: 'Mon écran OK', base: 'rc-lens', gainL: 1, gainR: 0.84, ghostL: 0, ghostR: 0, saturation: 1, pedestal: 0.07, cancel: true, lensL: '#ff2d2d', lensR: '#2dd2ff' });
+    const preset = L.presetProfile('rc-ecran');
+    const { id, name, base, ...a } = custom;
+    const { id: i2, name: n2, base: b2, ...b } = preset;
+    assert.deepEqual(b, a);
+    assert.deepEqual(L.buildMatrices(preset), L.buildMatrices(custom));
+});

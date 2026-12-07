@@ -165,13 +165,16 @@
      * lunettes en carton ; l'utilisateur les ajuste.
      */
     BASES['rc-lens'] = { family: 'rc', lens: { left: '#ff2d2d', right: '#2dd2ff' } };
+    // Préréglage par défaut des lunettes rouge/cyan : base « lentilles » avec les réglages retenus sur l'écran
+    // de référence (vue droite un peu atténuée, léger piédestal, suppression de la diaphonie).
+    BASES['rc-ecran'] = { family: 'rc', lens: { left: '#ff2d2d', right: '#2dd2ff' }, defaults: { gainR: 0.84, pedestal: 0.07, cancel: true } };
     BASES['gm-lens'] = { family: 'gm', lens: { left: '#2dff2d', right: '#ff2dff' } };
     BASES['ab-lens'] = { family: 'ab', lens: { left: '#ffc02d', right: '#2d4dff' } };
     var LENS_BASE = { rc: 'rc-lens', gm: 'gm-lens', ab: 'ab-lens' };
 
     /** Familles d'anaglyphes = modes d'affichage « ana-<famille> ». */
     var FAMILIES = ['rc', 'gm', 'ab'];
-    var PRESET_IDS = ['rc-dubois', 'rc-color', 'rc-gray', 'rc-anti', 'rc-adaptive', 'gm-color', 'ab-color'];
+    var PRESET_IDS = ['rc-ecran', 'rc-dubois', 'rc-color', 'rc-gray', 'rc-anti', 'rc-adaptive', 'gm-color', 'ab-color'];
     var RENDERERS = ['svg', 'canvas'];
 
     /** Préréglages proposés pour une famille et un rendu (certains n'existent qu'en canvas). */
@@ -180,7 +183,7 @@
             return BASES[id].family === family && (renderer === 'canvas' || !BASES[id].canvasOnly);
         });
     }
-    var DEFAULT_PRESET = { rc: 'rc-dubois', gm: 'gm-color', ab: 'ab-color' };
+    var DEFAULT_PRESET = { rc: 'rc-ecran', gm: 'gm-color', ab: 'ab-color' };
 
     var CONVERGE_MAX = 0.06; // ± 6 % de la largeur d'une vue
     var LIMITS = { gain: [0.4, 1.6], ghost: [0, 0.6], saturation: [0, 1], pedestal: [0, 0.5] };
@@ -196,11 +199,14 @@
     /** Profil sans aucun réglage : la base telle quelle. */
     function presetProfile(id) {
         if (!Object.prototype.hasOwnProperty.call(BASES, id)) { return null; }
-        return {
+        var profile = {
             id: id, family: BASES[id].family, base: id,
             gainL: 1, gainR: 1, ghostL: 0, ghostR: 0, saturation: 1, pedestal: 0, cancel: false,
             lensL: lensDefault(id, 'left'), lensR: lensDefault(id, 'right')
         };
+        var set = BASES[id].defaults || {};
+        Object.keys(set).forEach(function (k) { profile[k] = set[k]; });
+        return profile;
     }
 
     function lensDefault(id, eye) {
