@@ -214,5 +214,18 @@
  "converge_reset": "Đặt về 0",
  "converge_hint": "Với ảnh chụp bằng hai ống kính song song, chủ thể thường có viền đỏ và viền lục lam. Kéo thanh trượt (hoặc phím [ và ]) cho đến khi chủ thể chính gần như không còn viền màu: lúc đó nó nằm ở độ sâu của màn hình. Phần mép không chồng nhau sẽ bị cắt.",
  "js.converge_set": "Hội tụ: {value}",
- "loading": "Đang tải ảnh…"
+ "loading": "Đang tải ảnh…",
+ "profiles_title": "Kích thước ảnh",
+ "profiles_hint": "Máy chủ chỉ tạo hai kích thước này (không bao giờ theo yêu cầu của khách): ảnh thu nhỏ và ảnh xem. Ảnh nằm gọn trong khung, không cắt hay phóng to. Tải xuống luôn là bản gốc.",
+ "profiles_thumb": "Ảnh thu nhỏ",
+ "profiles_view": "Ảnh trong trình xem",
+ "profiles_width": "Rộng tối đa (px)",
+ "profiles_height": "Cao tối đa (px)",
+ "profiles_quality": "Chất lượng JPEG (%)",
+ "profiles_save": "Lưu kích thước",
+ "profiles_purge": "Xóa bộ nhớ đệm",
+ "profiles_server": "Khả năng của máy chủ:",
+ "js.profiles_saved": "Đã lưu kích thước. Ảnh mới được tạo khi cần.",
+ "js.profiles_purged": "Đã xóa bộ nhớ đệm ({n} tệp).",
+ "js.error_not_writable_profiles": "Không ghi được vào thư mục bộ nhớ đệm."
 }

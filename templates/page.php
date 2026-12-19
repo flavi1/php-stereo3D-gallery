@@ -102,8 +102,14 @@ foreach ($modes as $displayMode) {
                     <?php foreach ($section['indices'] as $i) : $photo = $photos[$i]; ?>
                         <li>
                             <a class="thumb" href="<?= $e($photo['url']) ?>" data-index="<?= $i ?>">
+                                <?php if ($photo['thumb'] === '') : ?>
+                                    <?php // Le serveur ne sait pas extraire d'image de cette vidéo (pas de ffmpeg) : le navigateur affiche sa première image ?>
+                                    <video src="<?= $e($photo['url']) ?>#t=0.1" width="<?= (int) $photo['tw'] ?>" height="<?= (int) $photo['th'] ?>"
+                                           preload="metadata" muted playsinline tabindex="-1" aria-label="<?= $e($photo['alt']) ?>"></video>
+                                <?php else : ?>
                                 <img src="<?= $e($photo['thumb']) ?>" width="<?= (int) $photo['tw'] ?>" height="<?= (int) $photo['th'] ?>"
                                      alt="<?= $e($photo['alt']) ?>" loading="lazy" decoding="async">
+                                <?php endif; ?>
                                 <?php if ($photo['stereo']) : ?><span class="badge" aria-hidden="true"><?= $e($t['badge_3d']) ?></span><?php endif; ?>
                                 <?php if ($photo['kind'] === 'video') : ?><span class="badge badge--video" aria-hidden="true">▶<?= $photo['duration'] > 0 ? ' ' . intdiv($photo['duration'], 60) . ':' . sprintf('%02d', $photo['duration'] % 60) : '' ?></span><?php endif; ?>
                             </a>
@@ -178,6 +184,30 @@ foreach ($modes as $displayMode) {
             <p><button type="button" id="music-help-btn" class="btn" aria-haspopup="dialog"><?= $e($t['help_music_btn']) ?></button></p>
         </section>
 
+        <section class="side__section" id="profiles-box" aria-labelledby="prof-title">
+            <h3 id="prof-title"><?= $e($t['profiles_title']) ?></h3>
+            <p class="side__hint"><?= $e($t['profiles_hint']) ?></p>
+            <?php foreach (['thumb' => 'profiles_thumb', 'view' => 'profiles_view'] as $name => $key) : ?>
+                <fieldset class="side__fieldset">
+                    <legend><?= $e($t[$key]) ?></legend>
+                    <?php foreach (['width' => 'profiles_width', 'height' => 'profiles_height', 'quality' => 'profiles_quality'] as $field => $label) :
+                        [$min, $max] = \Stereo3DGallery\ImageProfiles::LIMITS[$name][$field]; ?>
+                        <div class="side__row"><label for="prof-<?= $name ?>-<?= $field ?>"><?= $e($t[$label]) ?></label>
+                            <input type="number" id="prof-<?= $name ?>-<?= $field ?>" data-profile="<?= $name ?>" data-field="<?= $field ?>"
+                                   min="<?= $min ?>" max="<?= $max ?>" step="<?= $field === 'quality' ? 1 : 16 ?>" inputmode="numeric"
+                                   value="<?= (int) $profiles[$name][$field] ?>"></div>
+                    <?php endforeach; ?>
+                </fieldset>
+            <?php endforeach; ?>
+            <div class="side__buttons">
+                <button type="button" id="prof-save" class="btn btn--primary"><?= $e($t['profiles_save']) ?></button>
+                <button type="button" id="prof-purge" class="btn"><?= $e($t['profiles_purge']) ?></button>
+            </div>
+            <p id="prof-message" class="side__message" role="status"></p>
+            <p class="side__hint"><?= $e($t['profiles_server']) ?>
+                <?= $e(implode(', ', array_map(static fn (string $k, bool $v): string => $k . ' ' . ($v ? '✓' : '✗'), array_keys($capabilities), $capabilities))) ?></p>
+        </section>
+
         <section class="side__section" aria-labelledby="ssl-title">
             <h3 id="ssl-title"><?= $e($t['slideshows']) ?></h3>
             <ul id="ss-list" class="slideshows"></ul>
@@ -235,8 +265,14 @@ foreach ($modes as $displayMode) {
         <div id="viewer-top" class="viewer__bar viewer__bar--top">
             <button type="button" id="viewer-close" class="btn"><?= $e($t['close']) ?></button>
             <h2 id="viewer-title" class="viewer__title"></h2>
-            <select id="viewer-download-format" hidden></select>
-            <a id="viewer-download" class="btn" href="#" download><?= $e($t['download']) ?></a>
+            <?php // Bouton double : « Télécharger » + une flèche qui est en réalité le <select> des formats (transparent, par-dessus) ?>
+            <span id="viewer-download-split" class="btn-split btn-split--single" role="group" aria-label="<?= $e($t['download']) ?>">
+                <a id="viewer-download" class="btn btn-split__main" href="#" download><?= $e($t['download']) ?></a>
+                <span id="viewer-download-more" class="btn-split__more" hidden>
+                    <select id="viewer-download-format" class="btn-split__select" aria-label="<?= $e($t['js.download_format']) ?>" title="<?= $e($t['js.download_format']) ?>" hidden></select>
+                    <span class="btn-split__arrow" aria-hidden="true">▾</span>
+                </span>
+            </span>
             <?php if ($share && $slideshow !== null) : ?>
                 <button type="button" id="viewer-share" class="btn"><?= $e($t['share']) ?></button>
             <?php endif; ?>

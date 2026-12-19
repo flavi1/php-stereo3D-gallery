@@ -214,5 +214,18 @@
  "converge_reset": "Remettre à zéro",
  "converge_hint": "Pour les photos prises avec deux objectifs parallèles, le sujet a souvent une frange rouge et une frange cyan. Déplacez le curseur (ou les touches [ et ]) jusqu’à ce que le sujet principal n’ait presque plus de bord coloré : il est alors à la profondeur de l’écran. Les bords sans recouvrement sont rognés.",
  "js.converge_set": "Convergence : {value}",
- "loading": "Chargement de la photo…"
+ "loading": "Chargement de la photo…",
+ "profiles_title": "Tailles des images",
+ "profiles_hint": "Le serveur ne fabrique que ces deux tailles (jamais une taille demandée par un visiteur) : vignettes et vues de la visionneuse. Les images sont contenues dans la boîte indiquée, sans recadrage ni agrandissement. Le téléchargement donne toujours l’original.",
+ "profiles_thumb": "Vignettes",
+ "profiles_view": "Vues de la visionneuse",
+ "profiles_width": "Largeur max (px)",
+ "profiles_height": "Hauteur max (px)",
+ "profiles_quality": "Qualité JPEG (%)",
+ "profiles_save": "Enregistrer les tailles",
+ "profiles_purge": "Vider le cache",
+ "profiles_server": "Capacités du serveur :",
+ "js.profiles_saved": "Tailles enregistrées. Les nouvelles images seront fabriquées à la demande.",
+ "js.profiles_purged": "Cache vidé ({n} fichiers).",
+ "js.error_not_writable_profiles": "Le dossier de cache n’est pas accessible en écriture."
 }

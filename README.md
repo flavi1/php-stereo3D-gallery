@@ -103,6 +103,23 @@ La photo entière est dessinée une fois, un seul filtre SVG décale la vue droi
 - **Langues.** Anglais, français, khmer, vietnamien (`src/lang/*.json`), sélecteur en haut à droite. Ordre : `?lang=` (mémorisé dans le cookie `s3d_lang`), cookie, en-tête `Accept-Language` du navigateur, puis anglais. Les traductions khmère et vietnamienne gagneraient à être relues par une personne dont c'est la langue.
 - **Télécharger** la photo affichée : bouton dans les contrôles de la visionneuse. Un menu à côté propose le fichier **original** (nommé `AAAA-MM-JJ_HH_MM_SS….ext`) ou un **rendu** dans l'un des modes d'affichage (2D, SBS, TAB, côte à côte sans déformation, anaglyphes avec le réglage couleur courant, convergence et inversion comprises), calculé dans le navigateur et enregistré en JPEG pleine résolution (`….ana-rc.jpg`, `….3D.FSBS.jpg`…). Par défaut, le menu suit le mode affiché ; quand le rendu serait identique à la source (SBS sur une source SBS, image 2D), c'est l'original qui est téléchargé. Les vidéos se téléchargent telles quelles.
 
+### Tailles des images (vignettes et vues)
+
+Le serveur fabrique et met en cache **deux tailles seulement**, réglables en mode éditeur (panneau « Tailles des images ») :
+
+| Profil | Par défaut | Bornes |
+|---|---|---|
+| Vignettes | 480 × 360, qualité 80 | 96–1024 px, qualité 40–95 |
+| Vues de la visionneuse | 2560 × 1440, qualité 82 | 640–4096 px, qualité 40–95 |
+
+Chaque profil est une **boîte « contenir »** : le rapport d'aspect est conservé, il n'y a ni agrandissement ni recadrage (recadrer couperait une partie d'une paire stéréo). Les JPEG sont progressifs, l'orientation EXIF est appliquée, et les photos déjà plus petites que la boîte sont servies telles quelles. Les valeurs sont enregistrées dans `.image-profiles.json` (dossier de cache) ; « Vider le cache » supprime les fichiers fabriqués.
+
+Protection contre le déni de service : aucune adresse n'accepte de dimension (`?thumb=` et `?view=` ne prennent que le chemin de la photo), donc au plus deux fichiers en cache par photo ; une seule fabrication à la fois par fichier (verrou) ; sources trop grandes refusées ; valeurs de l'éditeur plafonnées côté serveur.
+
+**Le téléchargement donne toujours l'original en pleine taille**, y compris les rendus (anaglyphe, côte à côte…), calculés à partir du fichier d'origine et non de la vue réduite.
+
+Si le serveur ne sait pas fabriquer une vignette (AVIF sans décodeur GD ni ffmpeg, vidéo sans ffmpeg), le navigateur affiche l'original, ou la première image de la vidéo ; le panneau de l'éditeur liste les capacités du serveur (GD, JPEG, PNG, WebP, AVIF, ffmpeg).
+
 ### Mise à jour depuis la galerie
 
 Avec l'option `'libDir' => $lib` dans `index.php` (déjà présente dans `dist/index.php`), l'éditeur connecté voit le bouton **Mettre à jour la galerie**, qui lance `git pull --ff-only` dans le dossier de la bibliothèque et affiche le résultat. Il faut que `git` soit installé, que le dossier de la bibliothèque soit un dépôt cloné (pas une archive) et que l'utilisateur du serveur web puisse y écrire ; si git signale une « propriété douteuse », exécutez en ligne de commande `git config --global --add safe.directory /chemin/vers/php-stereo3d-gallery` pour cet utilisateur. Les fonctions `proc_open` ne doivent pas être désactivées dans `php.ini`.
@@ -119,6 +136,8 @@ Avec l'option `'libDir' => $lib` dans `index.php` (déjà présente dans `dist/i
 Le rôle est décidé dans `index.php`, par l'option `editor` : un objet `Editor` (connexion par mot de passe, session PHP : `php -r 'echo password_hash("…", PASSWORD_DEFAULT);'`, puis variable `STEREO3D_EDITOR_HASH` ou `$editorHash`), ou, pour un CMS (Grav, WordPress…), une fonction qui répond « l'utilisateur est connecté et autorisé » : `'editor' => fn () => utilisateur_est_admin()`. Sans option, tout le monde est visiteur.
 
 En local, `bin/stereo3d-gallery` rend toujours éditeur, mais seulement sur une adresse de bouclage : avec `--host=0.0.0.0` le serveur est en lecture seule. Le partage par lien n'est pas proposé en local (`share => false`). Les écritures exigent `Content-Type: application/json`, l'en-tête `X-Stereo3D: 1` et une origine identique, ce qui interdit les envois depuis un autre site.
+
+Passer d'une photo à l'autre par glissement fait suivre le doigt à l'image, qui revient en place si le geste est abandonné ; la suivante entre par le côté (CSS pur, désactivé avec `prefers-reduced-motion`). « Télécharger » est un bouton double : le lien, et une flèche (un `<select>` natif transparent posé dessus, nommé « Format du téléchargement ») pour choisir le format.
 
 ## Accessibilité
 

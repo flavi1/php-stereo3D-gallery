@@ -290,6 +290,42 @@
         return button;
     }
 
+    // ---------------------------------------------------------------- tailles des images
+
+    var profSave = $('prof-save');
+    var profPurge = $('prof-purge');
+    var profMessage = $('prof-message');
+    function profileNote(text) {
+        profMessage.textContent = '';
+        window.setTimeout(function () { profMessage.textContent = text; }, 40);
+    }
+    if (profSave && profPurge && profMessage) {
+        profSave.addEventListener('click', function () {
+            var body = { thumb: {}, view: {} };
+            Array.prototype.forEach.call(document.querySelectorAll('[data-profile]'), function (input) {
+                body[input.getAttribute('data-profile')][input.getAttribute('data-field')] = parseInt(input.value, 10);
+            });
+            request('profiles', body).then(function (result) {
+                if (!result.ok) {
+                    var code = result.json && result.json.error;
+                    profileNote(code === 'not_writable' ? t.error_not_writable_profiles : (t['error_' + code] || t.error_network));
+                    return;
+                }
+                // Les valeurs sont ramenées dans les bornes par le serveur : on affiche ce qui a été retenu.
+                var saved = result.json.profiles;
+                Array.prototype.forEach.call(document.querySelectorAll('[data-profile]'), function (input) {
+                    input.value = saved[input.getAttribute('data-profile')][input.getAttribute('data-field')];
+                });
+                profileNote(t.profiles_saved);
+            }, function () { profileNote(t.error_network); });
+        });
+        profPurge.addEventListener('click', function () {
+            request('purge', {}).then(function (result) {
+                profileNote(result.ok ? fmt(t.profiles_purged, { n: result.json.removed }) : (t.error_network));
+            }, function () { profileNote(t.error_network); });
+        });
+    }
+
     renderList();
     sync();
 })();

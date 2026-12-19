@@ -76,7 +76,7 @@ h2 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
     overflow: hidden;
     line-height: 0;
 }
-.thumb img { width: 100%; height: auto; display: block; }
+.thumb img, .thumb video { width: 100%; height: auto; display: block; background: #111; pointer-events: none; }
 .badge {
     position: absolute; top: .4rem; right: .4rem;
     padding: .1rem .45rem;
@@ -111,6 +111,23 @@ html.has-viewer { overflow: hidden; }
 
 /* Le balayage est géré par la visionneuse : le navigateur ne doit pas en faire un défilement ou un zoom. */
 .viewer__stage { touch-action: none; }
+
+/*
+ * Glissement entre deux photos (façon cartes à balayer) : l'image suit le doigt, revient en place si le geste est
+ * abandonné, et la suivante entre par le côté. Uniquement si l'utilisateur n'a pas demandé moins de mouvement.
+ */
+@media (prefers-reduced-motion: no-preference) {
+    .viewer__svg { transform-origin: 50% 100%; transition: transform .25s ease-out, opacity .25s ease-out; }
+    .viewer__stage.is-swiping .viewer__svg {
+        transition: none;
+        transform: translateX(var(--swipe-x, 0px)) rotate(var(--swipe-r, 0deg));
+        opacity: var(--swipe-o, 1);
+    }
+    .viewer__svg.slide-next { animation: viewer-in-next .3s ease-out; }
+    .viewer__svg.slide-prev { animation: viewer-in-prev .3s ease-out; }
+}
+@keyframes viewer-in-next { from { transform: translateX(30%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes viewer-in-prev { from { transform: translateX(-30%); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* Symbole « lecture » au centre d'une vidéo à l'arrêt : la distingue d'une simple image. */
 .viewer__bigplay {
@@ -160,6 +177,24 @@ html.has-viewer { overflow: hidden; }
 .viewer .btn--icon { min-width: 44px; padding-inline: .6rem; font-size: 1.25rem; line-height: 1; }
 #viewer-prev, #viewer-next { font-size: 1.9rem; font-weight: 700; }
 .viewer .btn:hover, .viewer select:hover { background: #3a3a3a; }
+
+/* Bouton double « Télécharger ▾ » : le <select> des formats est posé, transparent, sur la flèche (zone tactile de 44 px). */
+.btn-split { display: inline-flex; align-items: stretch; }
+.viewer .btn-split__main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.btn-split--single .btn-split__main { border-radius: .4rem; }
+.btn-split__more {
+    position: relative; display: inline-flex; align-items: center; justify-content: center;
+    min-width: 44px; min-height: 44px; box-sizing: border-box;
+    color: #fff; background: #222; border: 2px solid #fff; border-left-width: 1px; border-radius: 0 .4rem .4rem 0; cursor: pointer;
+}
+.btn-split__more[hidden] { display: none; }
+.btn-split__more:hover { background: #3a3a3a; }
+.btn-split__more:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+.viewer .btn-split__select {
+    position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0;
+    opacity: 0; cursor: pointer;
+}
+.btn-split__arrow { font-size: 1.1rem; line-height: 1; pointer-events: none; }
 .viewer .btn[disabled] { opacity: .45; cursor: not-allowed; }
 .viewer .btn--primary { background: #0b57d0; }
 .viewer .btn--primary:hover { background: #1a6ef0; }
@@ -219,6 +254,7 @@ html.has-viewer { overflow: hidden; }
 @media (forced-colors: active) {
     .panel__buttons--end { background: Canvas; }
     .viewer .btn, .viewer select, .badge, .viewer input[type=text] { border: 2px solid ButtonText; }
+    .btn-split__more { border-color: ButtonText; color: ButtonText; background: ButtonFace; }
     .viewer .viewer__bar { background: Canvas; color: CanvasText; }
     .panel { background: Canvas; color: CanvasText; border-color: CanvasText; }
 }

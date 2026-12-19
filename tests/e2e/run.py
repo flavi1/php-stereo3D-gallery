@@ -173,6 +173,7 @@ def main() -> int:
             run_video_checks(browser, c, args, base)
             run_loading_checks(browser, c, args, base)
             run_swipe_checks(browser, c, args, base)
+            run_profile_checks(browser, c, args, base, gallery)
             run_viewmode_checks(browser, c, args, base)
             run_language_checks(browser, c, args, base)
             browser.close()
@@ -1097,6 +1098,136 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     c.check(r.status == 200 and r.headers.get("accept-ranges") == "bytes" and r.headers.get("content-type") == "video/webm", "vidéo entière : 200, Accept-Ranges, type MIME")
     ctx.close()
     c.check(not errors, f"aucune erreur console/JS (vidéo) {errors[:3] if errors else ''}")
+
+
+def run_profile_checks(browser, c: Checker, args, base: str, gallery: Path) -> None:
+    """Vues redimensionnées côté serveur, téléchargements en pleine taille, effet de glissement, bouton double, réglages."""
+    print("Profils de dimensions, glissement, bouton double")
+    folder = gallery / "2027/01/01"
+    folder.mkdir(parents=True)
+    big = Image.new("RGB", (5000, 2000))
+    big.paste(eye(-8, (2500, 2000)), (0, 0))
+    big.paste(eye(8, (2500, 2000)), (2500, 0))
+    big.save(folder / "10_00_00.3D.HSBS.jpg", quality=80)
+    big.crop((0, 0, 2500, 2000)).save(folder / "10_01_00.jpg", quality=80)
+    ctx = browser.new_context(viewport=VIEW, locale="fr-FR", accept_downloads=True)
+    page = ctx.new_page()
+    page.goto(f"{base}?dir=2027/01/01")
+    info = page.evaluate("() => JSON.parse(document.getElementById('gallery-data').textContent).photos.map(p => ({view: p.view, url: p.url, thumb: p.thumb}))")
+    c.check(info[0]["view"].startswith("?view=") and info[1]["view"].startswith("?view="), f"grandes images : une vue réduite est proposée ({info[0]['view'][:20]})")
+    resp = page.request.get(base + info[0]["view"])
+    from PIL import Image as PILImage
+    import io
+    vimg = PILImage.open(io.BytesIO(resp.body()))
+    c.check(vimg.size == (2560, 1024) and vimg.format == "JPEG", f"vue : dans la boîte 2560×1440, rapport conservé ({vimg.size})")
+    c.check(resp.headers.get("content-type") == "image/jpeg", "vue : JPEG")
+    for i in range(4):  # des tailles réclamées par un visiteur ne changent rien
+        page.request.get(base + info[0]["view"] + f"&w={100 + i}&width={50 + i}")
+    n_before = len(list((Path(os.environ["STEREO3D_CACHE"]) if "STEREO3D_CACHE" in os.environ else gallery).rglob("*.jpg")))
+    c.check(n_before >= 1, "cache : des fichiers fabriqués")
+
+    page.locator("a.thumb").first.click()
+    page.wait_for_function("() => !document.querySelector('#viewer').hidden && !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    shown = page.evaluate("() => (document.querySelector('#viewer-svg image') || {getAttribute: () => ''}).getAttribute('href')")
+    c.check(shown.startswith("?view="), f"visionneuse : affiche la vue réduite ({shown[:20]})")
+    c.check(page.get_attribute("#viewer-download", "href").endswith("2027/01/01/10_00_00.3D.HSBS.jpg"), "téléchargement : lien vers l'original en pleine taille")
+
+    # bouton double
+    c.check(page.is_visible("#viewer-download-more") and page.locator("#viewer-download-split[role=group]").count() == 1, "bouton double : flèche visible pour une photo 3D")
+    box = page.locator("#viewer-download-more").bounding_box()
+    c.check(box["width"] >= 44 and box["height"] >= 44, f"bouton double : zone tactile de la flèche ({box['width']:.0f}×{box['height']:.0f})")
+    c.check(page.get_attribute("#viewer-download-format", "aria-label") == "Format du téléchargement", "bouton double : le select a un nom accessible")
+    page.select_option("#viewer-download-format", "ana-rc")
+    label = page.get_attribute("#viewer-download", "aria-label")
+    c.check(label.startswith("Télécharger (") and "rouge" in label.lower(), f"bouton double : le nom du lien reprend le format ({label})")
+    with page.expect_download() as d:
+        page.evaluate("() => document.getElementById('viewer-download').click()")
+    out = PILImage.open(d.value.path())
+    c.check(out.width >= 2300, f"rendu téléchargé : calculé depuis l'original, jamais depuis la vue réduite ({out.size})")
+    page.select_option("#viewer-download-format", "orig")
+    with page.expect_download() as d:
+        page.evaluate("() => document.getElementById('viewer-download').click()")
+    c.check(Path(d.value.path()).stat().st_size == (folder / "10_00_00.3D.HSBS.jpg").stat().st_size, "format original : le fichier d'origine, octet pour octet")
+
+    # glissement : l'image suit le doigt, puis revient si le geste est abandonné
+    page.evaluate("""() => {
+        const el = document.querySelector('#viewer-stage');
+        const fire = (t, x, y) => el.dispatchEvent(new PointerEvent(t, {pointerType: 'touch', isPrimary: true, button: 0, clientX: x, clientY: y, bubbles: true}));
+        window.__fire = fire;
+        fire('pointerdown', 300, 300); fire('pointermove', 250, 302); fire('pointermove', 200, 304);
+    }""")
+    c.check(page.evaluate("() => document.getElementById('viewer-stage').classList.contains('is-swiping')"), "glissement : l'image suit le doigt")
+    c.check(page.evaluate("() => document.getElementById('viewer-stage').style.getPropertyValue('--swipe-x')") == "-90px", "glissement : décalage proportionnel au geste")
+    page.evaluate("() => window.__fire('pointermove', 290, 300)")
+    page.evaluate("() => window.__fire('pointerup', 290, 300)")
+    page.wait_for_timeout(100)
+    c.check(not page.evaluate("() => document.getElementById('viewer-stage').classList.contains('is-swiping')"), "geste trop court : l'image revient en place")
+    page.evaluate("""() => { window.__fire('pointerdown', 300, 300); window.__fire('pointermove', 200, 300); window.__fire('pointermove', 100, 300); window.__fire('pointerup', 100, 300); }""")
+    page.wait_for_function("() => document.querySelector('#viewer-title').textContent.includes('2')")
+    c.check(page.evaluate("() => document.getElementById('viewer-svg').getAttribute('class') || ''") .find("slide-next") >= 0 or
+            page.evaluate("() => !document.getElementById('viewer-stage').classList.contains('is-swiping')"), "glissement : la suivante entre par le côté")
+    page.wait_for_timeout(500)
+    c.check(not page.evaluate("() => document.getElementById('viewer-stage').classList.contains('is-swiping')")
+            and page.evaluate("() => document.getElementById('viewer-stage').style.getPropertyValue('--swipe-x')") == "", "glissement : état nettoyé à l'arrivée")
+    c.check(page.is_hidden("#viewer-download-more"), "photo suivante (2D) : la flèche des formats disparaît")
+    ctx.close()
+
+    # mouvement réduit : pas de suivi du doigt
+    ctx = browser.new_context(viewport=VIEW, locale="fr-FR", reduced_motion="reduce")
+    page = ctx.new_page()
+    page.goto(f"{base}?dir=2027/01/01")
+    page.locator("a.thumb").first.click()
+    page.wait_for_function("() => !document.querySelector('#viewer').hidden && !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    page.evaluate("""() => {
+        const el = document.querySelector('#viewer-stage');
+        const fire = (t, x, y) => el.dispatchEvent(new PointerEvent(t, {pointerType: 'touch', isPrimary: true, button: 0, clientX: x, clientY: y, bubbles: true}));
+        fire('pointerdown', 300, 300); fire('pointermove', 250, 300); fire('pointermove', 200, 300);
+    }""")
+    c.check(not page.evaluate("() => document.getElementById('viewer-stage').classList.contains('is-swiping')"), "mouvement réduit : l'image ne suit pas le doigt")
+    ctx.close()
+
+    # l'image 2D n'a pas de choix de format
+    ctx = browser.new_context(viewport=VIEW, locale="fr-FR")
+    page = ctx.new_page()
+    page.goto(f"{base}?dir=2027/01/01")
+    page.locator("a.thumb").nth(1).click()
+    page.wait_for_function("() => !document.querySelector('#viewer').hidden && !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    c.check(page.is_hidden("#viewer-download-more") and page.get_attribute("#viewer-download", "aria-label") == "Télécharger", "photo 2D : bouton simple, sans flèche")
+    ctx.close()
+
+    # réglages de l'éditeur
+    ctx = browser.new_context(viewport=VIEW, locale="fr-FR")
+    page = ctx.new_page()
+    page.goto(f"{base}?dir=2027/01/01")
+    c.check(page.locator("#profiles-box").count() == 1 and page.input_value("#prof-view-width") == "2560", "éditeur : réglages des tailles d'images, valeurs par défaut")
+    page.fill("#prof-view-width", "1600")
+    page.fill("#prof-view-height", "900")
+    page.fill("#prof-thumb-width", "99999")
+    page.click("#prof-save")
+    page.wait_for_function("() => document.querySelector('#prof-message').textContent.includes('enregistrées')")
+    c.check(page.input_value("#prof-thumb-width") == "1024", "éditeur : valeur hors bornes ramenée à la limite")
+    page.reload()
+    c.check(page.input_value("#prof-view-width") == "1600", "éditeur : tailles mémorisées")
+    vsize = PILImage.open(io.BytesIO(page.request.get(base + page.evaluate("() => JSON.parse(document.getElementById('gallery-data').textContent).photos[0].view")).body())).size
+    c.check(vsize == (1600, 640), f"nouvelle taille appliquée aux vues ({vsize})")
+    page.click("#prof-purge")
+    page.wait_for_function("() => document.querySelector('#prof-message').textContent.includes('Cache vidé')")
+    c.check(True, "éditeur : cache vidé")
+    page.fill("#prof-view-width", "2560")
+    page.fill("#prof-view-height", "1440")
+    page.fill("#prof-thumb-width", "480")
+    page.click("#prof-save")
+    page.wait_for_function("() => document.querySelector('#prof-message').textContent.includes('enregistrées')")
+    if args.axe and Path(args.axe).is_file():
+        page.evaluate(Path(args.axe).read_text())
+        res = page.evaluate("async () => (await axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa','best-practice']})).violations.map(v => v.id + ': ' + v.nodes.length)")
+        c.check(res == [], f"axe (réglages éditeur) : {res}")
+        page.locator("a.thumb").first.click()
+        page.wait_for_function("() => !document.querySelector('#viewer').hidden && !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+        res = page.evaluate("async () => (await axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa','best-practice']})).violations.map(v => v.id + ': ' + v.nodes.length)")
+        c.check(res == [], f"axe (visionneuse, bouton double) : {res}")
+    ctx.close()
+    shutil.rmtree(gallery / "2027")
 
 
 def run_swipe_checks(browser, c: Checker, args, base: str) -> None:

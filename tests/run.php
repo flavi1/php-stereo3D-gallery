@@ -15,6 +15,7 @@ use Stereo3DGallery\Messages;
 use Stereo3DGallery\Music;
 use Stereo3DGallery\Slideshows;
 use Stereo3DGallery\Gallery;
+use Stereo3DGallery\ImageProfiles;
 use Stereo3DGallery\Photo;
 use Stereo3DGallery\StereoLayout;
 use Stereo3DGallery\Thumbnailer;
@@ -741,6 +742,52 @@ check(!$declares(200, 'application/javascript; charset=utf-8'), 'JS : pas de Con
 check(!$declares(200, 'text/css; charset=utf-8'), 'CSS : pas de Content-Length');
 check($declares(200, 'image/jpeg') && $declares(200, 'video/mp4'), 'médias : Content-Length conservé');
 check($declares(206, 'video/mp4'), 'plage 206 : Content-Length conservé');
+
+
+section('Profils de dimensions : vignettes et vues');
+$pn = ImageProfiles::normalize(['thumb' => ['width' => 99999, 'height' => 1, 'quality' => '70'], 'view' => 'x']);
+same([1024, 96, 70], [$pn['thumb']['width'], $pn['thumb']['height'], $pn['thumb']['quality']], 'profils : valeurs ramenées dans les bornes');
+same(ImageProfiles::DEFAULTS['view'], $pn['view'], 'profils : donnée invalide = valeurs par défaut');
+same(ImageProfiles::DEFAULTS, ImageProfiles::normalize(null), 'profils : défauts');
+$pd = tempDir();
+$ip = new ImageProfiles($pd);
+same(['ok' => true], $ip->save(['view' => ['width' => 1600, 'height' => 900, 'quality' => 70]]), 'profils : enregistrement');
+same([1600, 900, 70], array_values((new ImageProfiles($pd))->get()['view']), 'profils : relus depuis le disque');
+same(480, (new ImageProfiles($pd))->get()['thumb']['width'], 'profils : le profil non touché reste par défaut');
+same(['error' => 'invalid'], $ip->save('x'), 'profils : enregistrement invalide refusé');
+
+$vcache = tempDir();
+$vroot = tempDir();
+makeImage("$vroot/2026/12/01/10_00_00.jpg", 3000, 2000);
+makeImage("$vroot/2026/12/01/10_01_00.jpg", 800, 600);
+$vt = new Thumbnailer($vcache, 1200, 1200, 75);
+$vp = $vt->view("$vroot/2026/12/01/10_00_00.jpg");
+$vi = $vp === null ? false : getimagesize($vp);
+same([1200, 800], $vi ? [$vi[0], $vi[1]] : null, 'vue : photo entière ramenée dans la boîte, rapport conservé');
+same(null, $vt->view("$vroot/2026/12/01/10_01_00.jpg"), 'vue : jamais d’agrandissement, l’original est servi');
+same($vp, $vt->view("$vroot/2026/12/01/10_00_00.jpg"), 'vue : deuxième appel = fichier en cache');
+$vo = ['passthrough' => false, 'cacheDir' => $vcache];
+$vget = App::respond(['view' => '2026/12/01/10_00_00.jpg'], ['REQUEST_METHOD' => 'GET'], $vroot, $vo);
+same([200, 'image/jpeg'], [$vget->status, $vget->headers['Content-Type'] ?? null], 'route ?view= : JPEG');
+$vsmall = App::respond(['view' => '2026/12/01/10_01_00.jpg'], ['REQUEST_METHOD' => 'GET'], $vroot, $vo);
+same('image/jpeg', $vsmall->headers['Content-Type'] ?? null, 'route ?view= : petite image servie telle quelle');
+same(404, App::respond(['view' => '../etc/passwd'], ['REQUEST_METHOD' => 'GET'], $vroot, $vo)->status, 'route ?view= : chemin hostile = 404');
+same(404, App::respond(['view' => 'nexiste/pas.jpg'], ['REQUEST_METHOD' => 'GET'], $vroot, $vo)->status, 'route ?view= : inconnu = 404');
+// aucune dimension n'est acceptée de l'extérieur : « w » et « width » ne changent rien
+$wide = App::respond(['view' => '2026/12/01/10_00_00.jpg', 'w' => '50', 'width' => '50', 'size' => '50'], ['REQUEST_METHOD' => 'GET'], $vroot, $vo);
+$wf = getimagesize($wide->file ?? '');
+same(2160, $wf ? $wf[0] : null, 'route ?view= : taille imposée par le profil, jamais par la requête');
+$before = glob("$vcache/*/*.jpg") ?: [];
+for ($k = 1; $k <= 8; $k++) {
+    App::respond(['view' => '2026/12/01/10_00_00.jpg', 'w' => (string) (100 * $k)], ['REQUEST_METHOD' => 'GET'], $vroot, $vo);
+}
+same(count($before), count(glob("$vcache/*/*.jpg") ?: []), 'anti-DoS : des tailles variées ne multiplient pas les fichiers en cache');
+check(Thumbnailer::purge($vcache) >= 1 && (glob("$vcache/*/*.jpg") ?: []) === [], 'purge du cache');
+$cap = Thumbnailer::capabilities();
+check(array_keys($cap) === ['gd', 'jpeg', 'png', 'webp', 'avif', 'ffmpeg'], 'capacités du serveur listées');
+removeTree($pd);
+removeTree($vcache);
+removeTree($vroot);
 
 removeTree($root);
 removeTree($outside);

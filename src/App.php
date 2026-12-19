@@ -91,6 +91,9 @@ final class App
         if (isset($get['thumb'])) {
             return self::thumbnail($gallery, (string) $get['thumb'], $get, $server, $options);
         }
+        if (isset($get['view'])) {
+            return self::view($gallery, (string) $get['view'], $get, $server, $options);
+        }
         if (isset($get['login'])) {
             return self::loginPage($options, $server, false, $get);
         }
@@ -164,11 +167,8 @@ final class App
         }
         $layout = StereoLayout::fromFilename(basename($file));
         $cacheDir = self::cacheDir($gallery->root(), $options);
-        $thumbs = new Thumbnailer(
-            $cacheDir,
-            (int) ($options['thumbWidth'] ?? 480),
-            (int) ($options['thumbHeight'] ?? 360)
-        );
+        $p = self::profiles($cacheDir, $options)->get()['thumb'];
+        $thumbs = new Thumbnailer($cacheDir, $p['width'], $p['height'], $p['quality']);
         $path = $thumbs->ensure($file, $layout);
         if ($path === null && Gallery::isVideoName($file)) {
             return self::text(404, 'Vignette indisponible.');
@@ -182,6 +182,63 @@ final class App
             $served,
             $server
         );
+    }
+
+    /**
+     * Vignette : le serveur la fabrique, sauf s'il en est incapable (AVIF sans décodeur, vidéo sans ffmpeg) ;
+     * le navigateur prend alors l'original, qu'il sait afficher, ou sa première image pour une vidéo.
+     */
+    private static function thumbUrl(Photo $photo): string
+    {
+        if (Thumbnailer::canThumbnail($photo->absolute)) {
+            return '?thumb=' . self::q($photo->path) . '&v=' . $photo->mtime;
+        }
+        return $photo->kind === 'video' ? '' : '?thumb=' . self::q($photo->path) . '&v=' . $photo->mtime;
+    }
+
+    /** Adresse de la vue réduite, ou chaîne vide si l'original tient déjà dans le profil (ou est une vidéo). */
+    private static function viewUrl(Photo $photo, array $box): string
+    {
+        if ($photo->kind === 'video' || !Thumbnailer::canThumbnail($photo->absolute)) {
+            return '';
+        }
+        $w = $photo->width;
+        $h = $photo->height;
+        if ($w <= $box[0] && $h <= $box[1]) {
+            return '';
+        }
+        return '?view=' . self::q($photo->path) . '&v=' . $photo->mtime;
+    }
+
+    /**
+     * Vue pour la visionneuse : la photo ramenée dans la boîte du profil « view » (jamais une taille choisie par
+     * le visiteur). Si elle y tient déjà, ou si le serveur ne sait pas la lire, c'est l'original qui est servi.
+     */
+    private static function view(Gallery $gallery, string $rel, array $get, array $server, array $options): Response
+    {
+        $file = $gallery->file($rel);
+        if ($file === null || Gallery::isVideoName($file)) {
+            return self::text(404, 'Photo introuvable.');
+        }
+        $cacheDir = self::cacheDir($gallery->root(), $options);
+        $p = self::profiles($cacheDir, $options)->get()['view'];
+        $path = (new Thumbnailer($cacheDir, $p['width'], $p['height'], $p['quality']))->view($file);
+        $served = $path ?? $file;
+        $mime = $path !== null ? 'image/jpeg' : self::mimeOf($file);
+        $cache = isset($get['v']) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600';
+        return self::cacheable(
+            new Response(200, ['Content-Type' => $mime, 'Cache-Control' => $cache], null, $served),
+            $served,
+            $server
+        );
+    }
+
+    private static function profiles(string $cacheDir, array $options): ImageProfiles
+    {
+        $defaults = ImageProfiles::normalize([
+            'thumb' => ['width' => $options['thumbWidth'] ?? null, 'height' => $options['thumbHeight'] ?? null],
+        ]);
+        return new ImageProfiles($cacheDir, $defaults);
     }
 
     /**
@@ -317,8 +374,10 @@ final class App
             }
         }
         $base = self::basePath($server);
-        $maxW = (int) ($options['thumbWidth'] ?? 480);
-        $maxH = (int) ($options['thumbHeight'] ?? 360);
+        $profiles = self::profiles(self::cacheDir($gallery->root(), $options), $options)->get();
+        $maxW = $profiles['thumb']['width'];
+        $maxH = $profiles['thumb']['height'];
+        $viewBox = [$profiles['view']['width'], $profiles['view']['height']];
         $photos = [];
         $indexOf = [];
         foreach ($list as $i => $photo) {
@@ -328,7 +387,8 @@ final class App
                 'name' => $photo->name,
                 'path' => $photo->path,
                 'url' => $base . implode('/', array_map('rawurlencode', explode('/', $photo->path))),
-                'thumb' => '?thumb=' . self::q($photo->path) . '&v=' . $photo->mtime,
+                'thumb' => self::thumbUrl($photo),
+                'view' => self::viewUrl($photo, $viewBox),
                 'tw' => $tw,
                 'th' => $th,
                 'layout' => $photo->layout->value,
@@ -399,6 +459,8 @@ final class App
             'share' => $share,
             'editorAuth' => $editorAuth,
             'canWrite' => $isEditor && $store->writable(),
+            'profiles' => $profiles,
+            'capabilities' => $isEditor ? Thumbnailer::capabilities() : [],
             'canUpdate' => $isEditor && Updater::available((string) ($options['libDir'] ?? '')),
             'modes' => Messages::modes(),
             'lang' => $lang,
@@ -521,7 +583,7 @@ final class App
             return self::update($server, $options);
         }
         $api = (string) ($get['api'] ?? '');
-        if (!in_array($api, ['save', 'delete'], true)) {
+        if (!in_array($api, ['save', 'delete', 'profiles', 'purge'], true)) {
             return self::text(404, 'Page introuvable.');
         }
         if (!self::isEditor($options)) {
@@ -534,6 +596,9 @@ final class App
         $data = strlen($body) <= Slideshows::MAX_BYTES ? json_decode($body, true, 8) : null;
         if (!is_array($data)) {
             return self::json(400, ['error' => 'invalid']);
+        }
+        if ($api === 'profiles' || $api === 'purge') {
+            return self::imageSettings($api, $data, $gallery, $options);
         }
         $store = self::store($gallery, $options);
         $id = null;
@@ -555,6 +620,21 @@ final class App
             return self::json($status, ['error' => $result['error']]);
         }
         return self::json(200, ['ok' => true, 'id' => $result['id'], 'slideshows' => $store->all()]);
+    }
+
+    /** Enregistrement des profils de dimensions, ou vidage du cache des vignettes et des vues (éditeur seulement). */
+    private static function imageSettings(string $api, array $data, Gallery $gallery, array $options): Response
+    {
+        $cacheDir = self::cacheDir($gallery->root(), $options);
+        if ($api === 'purge') {
+            return self::json(200, ['ok' => true, 'removed' => Thumbnailer::purge($cacheDir)]);
+        }
+        $profiles = self::profiles($cacheDir, $options);
+        $result = $profiles->save($data);
+        if (isset($result['error'])) {
+            return self::json($result['error'] === 'invalid' ? 400 : 500, ['error' => $result['error']]);
+        }
+        return self::json(200, ['ok' => true, 'profiles' => $profiles->get()]);
     }
 
     /** Mode d'affichage demandé par « ?viewmode=ana-rc » (identifiant d'un mode connu), ou null. */

@@ -214,5 +214,18 @@
  "converge_reset": "Reset to zero",
  "converge_hint": "For photos taken with two parallel lenses, the subject often has a red and a cyan fringe. Move the slider (or the [ and ] keys) until the main subject has almost no coloured edge: it is then at screen depth. Edges with no overlap are cropped.",
  "js.converge_set": "Convergence: {value}",
- "loading": "Loading photo…"
+ "loading": "Loading photo…",
+ "profiles_title": "Image sizes",
+ "profiles_hint": "The server only ever makes these two sizes (never a size chosen by a visitor): thumbnails and viewer views. Images fit inside the given box, with no cropping or enlarging. Downloads always give the original.",
+ "profiles_thumb": "Thumbnails",
+ "profiles_view": "Viewer views",
+ "profiles_width": "Max width (px)",
+ "profiles_height": "Max height (px)",
+ "profiles_quality": "JPEG quality (%)",
+ "profiles_save": "Save sizes",
+ "profiles_purge": "Clear cache",
+ "profiles_server": "Server capabilities:",
+ "js.profiles_saved": "Sizes saved. New images are made on demand.",
+ "js.profiles_purged": "Cache cleared ({n} files).",
+ "js.error_not_writable_profiles": "The cache folder is not writable."
 }

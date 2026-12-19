@@ -37,7 +37,7 @@
     var el = {
         stage: $('viewer-stage'), svg: $('viewer-svg'), alt: $('viewer-alt'), error: $('viewer-error'), loading: $('viewer-loading'),
         title: $('viewer-title'), top: $('viewer-top'), bottom: $('viewer-bottom'),
-        close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'), dlFormat: $('viewer-download-format'), music: $('viewer-music'),
+        close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'), dlFormat: $('viewer-download-format'), dlMore: $('viewer-download-more'), dlSplit: $('viewer-download-split'), music: $('viewer-music'),
         fullscreen: $('viewer-fullscreen'), prev: $('viewer-prev'), next: $('viewer-next'),
         play: $('viewer-play'), playIcon: $('viewer-play-icon'), slower: $('viewer-slower'),
         faster: $('viewer-faster'), interval: $('viewer-interval'),
@@ -439,7 +439,7 @@
             }
             eyes[side].fo.setAttribute('display', 'none');
             image.removeAttribute('display');
-            image.setAttribute('href', entry.photo.url);
+            image.setAttribute('href', shownUrl(entry.photo));
             image.setAttribute('width', entry.w);
             image.setAttribute('height', entry.h);
         });
@@ -449,7 +449,7 @@
         } else {
             ana.fo.setAttribute('display', 'none');
             ana.image.removeAttribute('display');
-            ana.image.setAttribute('href', entry.photo.url);
+            ana.image.setAttribute('href', shownUrl(entry.photo));
         }
     }
 
@@ -590,6 +590,24 @@
 
     var loading = new Map(); // index -> chargement d'image en cours
 
+    // Image affichée : la vue réduite fabriquée par le serveur (profil « view ») si elle existe, sinon l'original.
+    // Le téléchargement et les exports rendus repartent TOUJOURS de l'original en pleine taille.
+    function shownUrl(photo) { return photo.view || photo.url; }
+
+    function loadOriginal(photo) {
+        if (!photo.view) { return Promise.resolve(state.current && state.current.photo === photo ? state.current : null).then(function (entry) { return entry || fetchOriginal(photo); }); }
+        return fetchOriginal(photo);
+    }
+
+    function fetchOriginal(photo) {
+        return new Promise(function (resolve, reject) {
+            var img = new Image();
+            img.onload = function () { resolve({ photo: photo, kind: 'image', img: img, w: img.naturalWidth, h: img.naturalHeight }); };
+            img.onerror = function () { reject(new Error('load')); };
+            img.src = photo.url;
+        });
+    }
+
     function load(index) {
         if (cache.has(index)) {
             var hit = cache.get(index);
@@ -630,7 +648,7 @@
                 resolve(remember({ photo: photos[index], kind: 'image', img: img, w: img.naturalWidth, h: img.naturalHeight }));
             };
             img.onerror = function () { loading.delete(index); reject(new Error('load')); };
-            img.src = photos[index].url;
+            img.src = shownUrl(photos[index]);
         });
         loading.set(index, job);
         return job.promise;
@@ -687,8 +705,23 @@
 
     // Le choix de format n'a de sens que pour une photo 3D : une vidéo ou une image 2D se télécharge telle quelle.
     function updateDownloadChoice(photo) {
-        el.dlFormat.hidden = photo.kind === 'video' || photo.layout === '2d';
+        var single = photo.kind === 'video' || photo.layout === '2d';
+        el.dlFormat.hidden = single;
+        el.dlMore.hidden = single;
+        el.dlSplit.classList.toggle('btn-split--single', single);
+        describeDownload();
     }
+
+    // Le nom accessible du lien reprend son texte visible puis le format choisi : « Télécharger (Anaglyphe rouge/cyan) ».
+    function describeDownload() {
+        var label = t.download;
+        if (!el.dlFormat.hidden && el.dlFormat.selectedIndex >= 0) {
+            label += ' (' + el.dlFormat.options[el.dlFormat.selectedIndex].textContent + ')';
+        }
+        el.download.setAttribute('aria-label', label);
+    }
+
+    el.dlFormat.addEventListener('change', describeDownload);
 
     function downloadChoice(photo) {
         return el.dlFormat.hidden ? 'orig' : el.dlFormat.value;
@@ -738,10 +771,17 @@
     }
 
     function downloadRendered(photo, mode) {
-        var entry = state.current;
-        if (!entry || entry.photo !== photo || entry.kind !== 'image') { return; }
-        var plan = L.exportPlan(photo.layout, entry.w, entry.h, mode);
+        var current = state.current;
+        if (!current || current.photo !== photo || current.kind !== 'image') { return; }
         el.download.setAttribute('aria-busy', 'true');
+        loadOriginal(photo).then(function (entry) { renderDownload(photo, mode, entry); }, function () {
+            el.download.removeAttribute('aria-busy');
+            say(el.status, t.download_failed);
+        });
+    }
+
+    function renderDownload(photo, mode, entry) {
+        var plan = L.exportPlan(photo.layout, entry.w, entry.h, mode);
         // laisse le navigateur afficher l'état « occupé » avant le calcul
         setTimeout(function () {
             try {
@@ -767,7 +807,7 @@
     el.download.addEventListener('click', function (ev) {
         var photo = photos[state.index];
         var mode = downloadChoice(photo);
-        if (mode === 'orig' || L.exportPlan(photo.layout, state.current ? state.current.w : 0, state.current ? state.current.h : 0, mode).original) { return; }
+        if (mode === 'orig' || L.exportPlan(photo.layout, photo.w || (state.current ? state.current.w : 0), photo.h || (state.current ? state.current.h : 0), mode).original) { return; }
         ev.preventDefault();
         downloadRendered(photo, mode);
     });
@@ -800,6 +840,7 @@
             el.svg.removeAttribute('display');
             setImage(entry);
             render();
+            slideIn();
             updateVideoUI();
             if (entry.kind === 'video' && state.playing) { playVideo(); } // diaporama : la vidéo démarre seule
             el.stage.removeAttribute('aria-busy');
@@ -808,6 +849,8 @@
             schedule();
         }, function () {
             if (token !== state.token) { return; }
+            state.slideDir = null;
+            endSwipe();
             el.loading.hidden = true;
             el.svg.removeAttribute('display');
             el.stage.removeAttribute('aria-busy');
@@ -819,7 +862,34 @@
     }
 
     function go(step) {
+        state.slideDir = step > 0 ? 'next' : 'prev';
         show(L.wrapIndex(state.index, photos.length, step, true), true);
+    }
+
+    // Effet de glissement : la nouvelle photo entre par le côté d'où l'on vient (animation CSS, coupée si l'utilisateur
+    // demande moins de mouvement). Aucun effet sur le focus ni sur ce que lisent les lecteurs d'écran.
+    function slideIn() {
+        var dir = state.slideDir;
+        state.slideDir = null;
+        if (!dir || !motionOk()) { endSwipe(); return; }
+        var svg = el.svg;
+        svg.classList.remove('slide-next', 'slide-prev');
+        void svg.getBoundingClientRect(); // relance l'animation même si la précédente n'est pas finie
+        svg.classList.add('slide-' + dir);
+        endSwipe();
+        var done = function () { svg.classList.remove('slide-next', 'slide-prev'); svg.removeEventListener('animationend', done); };
+        svg.addEventListener('animationend', done);
+    }
+
+    function motionOk() {
+        return !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    function endSwipe() {
+        el.stage.classList.remove('is-swiping');
+        el.stage.style.removeProperty('--swipe-x');
+        el.stage.style.removeProperty('--swipe-r');
+        el.stage.style.removeProperty('--swipe-o');
     }
 
     // ---------------------------------------------------------------- diaporama
@@ -918,6 +988,7 @@
         if (announce) { state.modeFromUrl = false; } // choix explicite de l'utilisateur : il devient la préférence
         el.mode.value = mode;
         el.dlFormat.value = mode; // le téléchargement suit l'affichage tant qu'on n'a pas choisi un autre format
+        describeDownload();
         syncProfileBox();
         render();
         savePrefs();
@@ -1575,9 +1646,27 @@
     var swipe = (function () {
         var origin = null;
         var last = null;
+        var dragging = false;
+
+        // L'image suit le doigt (variables CSS lues par viewer.css) une fois le geste reconnu comme horizontal.
+        function follow(dx, dy) {
+            if (!motionOk()) { return; }
+            if (!dragging) {
+                if (Math.abs(dx) < 12 || Math.abs(dx) < 1.5 * Math.abs(dy)) { return; }
+                dragging = true;
+                el.stage.classList.add('is-swiping');
+            }
+            var width = el.stage.clientWidth || 1;
+            var share = Math.max(-1, Math.min(1, dx / width));
+            el.stage.style.setProperty('--swipe-x', Math.round(dx * 0.9) + 'px');
+            el.stage.style.setProperty('--swipe-r', (share * 6).toFixed(2) + 'deg');
+            el.stage.style.setProperty('--swipe-o', (1 - Math.min(0.6, Math.abs(share))).toFixed(2));
+        }
 
         function finish(x, y, event, cancelled) {
             if (!origin) { return; }
+            var wasDragging = dragging;
+            dragging = false;
             var dx = x - origin.x;
             var dy = y - origin.y;
             var elapsed = Date.now() - origin.t;
@@ -1586,7 +1675,16 @@
             last = null;
             var ax = Math.abs(dx);
             // Assez long et plutôt horizontal ; une secousse rapide compte dès 35 px.
-            if ((ax > 60 || (ax > 35 && elapsed < 250)) && ax > 1.5 * Math.abs(dy)) { go(dx < 0 ? 1 : -1); return; }
+            if ((ax > 60 || (ax > 35 && elapsed < 250)) && ax > 1.5 * Math.abs(dy)) {
+                // L'ancienne photo reste « lancée » hors du cadre jusqu'à l'arrivée de la suivante (slideIn la remplace).
+                if (wasDragging) {
+                    el.stage.style.setProperty('--swipe-x', (dx < 0 ? '-' : '') + '100vw');
+                    el.stage.style.setProperty('--swipe-o', '0');
+                }
+                go(dx < 0 ? 1 : -1);
+                return;
+            }
+            if (wasDragging) { endSwipe(); } // geste annulé : la photo revient en place (transition CSS)
             // Toucher bref sur l'image : comme un clic (les contrôles se masquent), puis réapparaissent au toucher suivant.
             if (tap && event.pointerType === 'touch' && el.stage.contains(event.target) && !event.target.closest('#viewer-bigplay')) {
                 if (state.wantFullscreen && landscape.matches && !fullscreenElement()) { state.wantFullscreen = false; enterFullscreen(); }
@@ -1600,15 +1698,19 @@
                 if (!event.isPrimary || event.target.closest('dialog, input, select, textarea, button:not(#viewer-bigplay)')) { return; }
                 // à la souris, seulement sur l'image (les barres de contrôle gardent leurs clics)
                 if (event.pointerType === 'mouse' && (event.button !== 0 || !el.stage.contains(event.target))) { return; }
+                dragging = false;
                 origin = { x: event.clientX, y: event.clientY, t: Date.now() };
                 last = { x: event.clientX, y: event.clientY };
             },
             move: function (event) {
-                if (origin && event.isPrimary) { last = { x: event.clientX, y: event.clientY }; }
+                if (origin && event.isPrimary) {
+                    last = { x: event.clientX, y: event.clientY };
+                    follow(last.x - origin.x, last.y - origin.y);
+                }
             },
             end: function (event) { if (origin && event.isPrimary) { finish(event.clientX, event.clientY, event, false); } },
             // Le navigateur reprend le geste (défilement, retour arrière…) : on juge d'après le dernier point connu.
-            cancel: function (event) { if (origin && last) { finish(last.x, last.y, event, true); } else { origin = null; } }
+            cancel: function (event) { if (origin && last) { finish(last.x, last.y, event, true); } else { origin = null; dragging = false; endSwipe(); } }
         };
     })();
 
