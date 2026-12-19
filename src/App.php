@@ -196,6 +196,18 @@ final class App
         return $photo->kind === 'video' ? '' : '?thumb=' . self::q($photo->path) . '&v=' . $photo->mtime;
     }
 
+    /**
+     * Quand le serveur ne fabrique pas la vignette (l'original est alors servi), le navigateur doit n'en montrer
+     * que la vue gauche : « x » (côte à côte) ou « y » (haut-bas). Chaîne vide quand la vignette est déjà recadrée.
+     */
+    private static function thumbCrop(Photo $photo): string
+    {
+        if (!$photo->layout->isStereo() || ($photo->kind !== 'video' && Thumbnailer::canThumbnail($photo->absolute))) {
+            return '';
+        }
+        return in_array($photo->layout, [StereoLayout::HalfTab, StereoLayout::FullTab], true) ? 'y' : 'x';
+    }
+
     /** Adresse de la vue réduite, ou chaîne vide si l'original tient déjà dans le profil (ou est une vidéo). */
     private static function viewUrl(Photo $photo, array $box): string
     {
@@ -389,6 +401,7 @@ final class App
                 'url' => $base . implode('/', array_map('rawurlencode', explode('/', $photo->path))),
                 'thumb' => self::thumbUrl($photo),
                 'view' => self::viewUrl($photo, $viewBox),
+                'crop' => self::thumbCrop($photo),
                 'tw' => $tw,
                 'th' => $th,
                 'layout' => $photo->layout->value,

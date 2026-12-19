@@ -101,7 +101,10 @@ foreach ($modes as $displayMode) {
                 <ul class="grid"<?= $section['heading'] !== null ? ' aria-labelledby="day-' . $e((string) $section['date']) . '"' : '' ?>>
                     <?php foreach ($section['indices'] as $i) : $photo = $photos[$i]; ?>
                         <li>
-                            <a class="thumb" href="<?= $e($photo['url']) ?>" data-index="<?= $i ?>">
+                            <a class="thumb<?= $photo['crop'] !== '' ? ' thumb--crop-' . $photo['crop'] : '' ?>" href="<?= $e($photo['url']) ?>" data-index="<?= $i ?>">
+                                <?php if ($photo['crop'] !== '') : // le CSP interdit le style en ligne : un SVG vide donne sa proportion à la case ?>
+                                    <svg class="thumb__sizer" viewBox="0 0 <?= (int) $photo['tw'] ?> <?= (int) $photo['th'] ?>" aria-hidden="true" focusable="false"></svg>
+                                <?php endif; ?>
                                 <?php if ($photo['thumb'] === '') : ?>
                                     <?php // Le serveur ne sait pas extraire d'image de cette vidéo (pas de ffmpeg) : le navigateur affiche sa première image ?>
                                     <video src="<?= $e($photo['url']) ?>#t=0.1" width="<?= (int) $photo['tw'] ?>" height="<?= (int) $photo['th'] ?>"

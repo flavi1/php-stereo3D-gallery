@@ -77,6 +77,11 @@ h2 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; }
     line-height: 0;
 }
 .thumb img, .thumb video { width: 100%; height: auto; display: block; background: #111; pointer-events: none; }
+.thumb--crop-x, .thumb--crop-y { overflow: hidden; }
+.thumb__sizer { display: block; width: 100%; height: auto; }
+/* Original servi tel quel (le serveur ne sait pas fabriquer la vignette) : seule la vue gauche est montrée, étirée à sa largeur normale. */
+.thumb--crop-x img, .thumb--crop-x video { position: absolute; left: 0; top: 0; width: 200%; max-width: none; height: 100%; object-fit: fill; }
+.thumb--crop-y img, .thumb--crop-y video { position: absolute; left: 0; top: 0; width: 100%; height: 200%; max-width: none; object-fit: fill; }
 .badge {
     position: absolute; top: .4rem; right: .4rem;
     padding: .1rem .45rem;
