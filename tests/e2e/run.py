@@ -808,7 +808,7 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     page.get_by_role("menuitem").first.click()
     page.wait_for_selector("dialog[open] .dlg__choice")
     page.locator("dialog[open] .dlg__choice", has_text="Mon test").click()
-    page.wait_for_function("() => document.querySelector('#toasts').textContent.includes('Mon test')")
+    page.wait_for_function("() => /ajoutée|Déjà/.test(document.querySelector('#toasts').textContent)")
     after = read_json(gallery / "mon-test.diaporama.json")
     c.check(len(after["photos"]) in (4, 5) and first_path in after["photos"], f"ajout via ⋮ : photo dans la liste ({len(after['photos'])})")
 
