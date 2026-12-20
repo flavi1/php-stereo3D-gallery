@@ -592,11 +592,14 @@ final class App
             return self::update($server, $options);
         }
         $api = (string) ($get['api'] ?? '');
-        if (!in_array($api, ['save', 'delete', 'profiles', 'purge', 'create', 'add', 'files-delete', 'audio-save', 'upload'], true)) {
+        if (!in_array($api, ['save', 'delete', 'profiles', 'purge', 'create', 'add', 'files-delete', 'audio-save', 'upload', 'ping'], true)) {
             return self::text(404, 'Page introuvable.');
         }
         if (!self::isEditor($options)) {
             return self::json(403, ['error' => 'forbidden']);
+        }
+        if ($api === 'ping') { // signal de présence : la session éditeur a été rouverte (donc prolongée) par isEditor()
+            return self::json(200, ['ok' => true]);
         }
         if ($api === 'upload') {
             return self::upload($gallery, $server, $options);

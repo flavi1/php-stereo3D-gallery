@@ -36,7 +36,7 @@
  "js.error_invalid": "Enregistrement refusé : données invalides.",
  "js.error_empty": "Aucune photo sélectionnée n’existe encore.",
  "js.error_not_writable": "Le dossier des diaporamas n’est pas accessible en écriture.",
- "js.error_forbidden": "Réservé à l’éditeur.",
+ "js.error_forbidden": "Session expirée, ou action réservée à l’éditeur : reconnectez-vous (?login).",
  "js.error_not_found": "Diaporama introuvable.",
  "js.error_network": "Échec de la requête. Réessayez.",
  "js.selected": "{n} photo(s) sélectionnée(s)",

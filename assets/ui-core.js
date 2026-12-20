@@ -45,6 +45,18 @@
         });
     }
 
+    // Signal de présence : tant que la page d'édition est ouverte, la session éditeur est prolongée.
+    // Si elle a quand même expiré (403), on le dit tout de suite plutôt qu'au prochain enregistrement.
+    var warned = false;
+    function heartbeat() {
+        request('ping', {}).then(function (result) {
+            if (result.status === 403 && !warned) { warned = true; toast(t.error_forbidden); }
+            if (result.ok) { warned = false; }
+        }, function () { /* réseau coupé : on réessaiera */ });
+    }
+    window.setInterval(heartbeat, 240000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { heartbeat(); } });
+
     function errorText(result) {
         var code = result && result.json && result.json.error;
         return t['error_' + code] || t.error_network;

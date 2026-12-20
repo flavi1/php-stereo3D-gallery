@@ -16,6 +16,7 @@ final class Editor
 {
     private const SESSION_NAME = 's3d_editor';
     private const FLAG = 's3d_is_editor';
+    private const LIFETIME = 43200; // 12 h d'inactivité
 
     public function __construct(private readonly string $passwordHash)
     {
@@ -71,6 +72,15 @@ final class Editor
         if (!isset($_COOKIE[self::SESSION_NAME]) && $readOnly) {
             return false; // visiteur sans session : rien à lire, aucun cookie à créer
         }
+        // Session propre à la galerie, valable longtemps : le ramasse-miettes de PHP (24 min par défaut) ne doit pas
+        // déconnecter quelqu'un qui édite. Chaque requête de l'éditeur (dont le signal de présence) prolonge la session.
+        $dir = rtrim(sys_get_temp_dir(), '/\\') . '/s3d-sessions-' . substr(sha1($this->passwordHash), 0, 12);
+        if ((is_dir($dir) || @mkdir($dir, 0700, true)) && is_writable($dir)) {
+            session_save_path($dir);
+        }
+        @ini_set('session.gc_maxlifetime', (string) self::LIFETIME);
+        @ini_set('session.gc_probability', '1');
+        @ini_set('session.gc_divisor', '100');
         session_name(self::SESSION_NAME);
         session_set_cookie_params([
             'lifetime' => 0,

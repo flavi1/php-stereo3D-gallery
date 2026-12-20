@@ -804,6 +804,8 @@ unlink($tmp);
 $pgo = ['passthrough' => false, 'cacheDir' => "$pg/.cache", 'editor' => true];
 $ppost = ['REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/index.php', 'CONTENT_TYPE' => 'application/json', 'HTTP_X_STEREO3D' => '1', 'HTTP_HOST' => 'galerie.test'];
 $mk = static fn (string $api, array $body, array $opts = []) => App::respond(['api' => $api], $ppost, $pg, $opts + $pgo, json_encode($body));
+same(200, $mk('ping', [])->status, 'API ping : l’éditeur est reconnu');
+same(403, $mk('ping', [], ['editor' => false])->status, 'API ping : visiteur refusé');
 $r = $mk('create', ['title' => 'Via create', 'photos' => ['2026/12/05/10_01_00.jpg', '2026/12/05/10_02_00.jpg']]);
 $created = json_decode((string) $r->body, true);
 same([200, 'via-create'], [$r->status, $created['id'] ?? null], 'API create');

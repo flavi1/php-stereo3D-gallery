@@ -36,7 +36,7 @@
  "js.error_invalid": "Not saved: invalid data.",
  "js.error_empty": "None of the selected photos exists any more.",
  "js.error_not_writable": "The slideshow folder is not writable.",
- "js.error_forbidden": "Editors only.",
+ "js.error_forbidden": "Session expired, or editors only: please log in again (?login).",
  "js.error_not_found": "Slideshow not found.",
  "js.error_network": "Request failed. Please try again.",
  "js.selected": "{n} selected",

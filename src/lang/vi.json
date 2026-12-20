@@ -36,7 +36,7 @@
  "js.error_invalid": "Không lưu được: dữ liệu không hợp lệ.",
  "js.error_empty": "Không còn ảnh nào trong số đã chọn.",
  "js.error_not_writable": "Không ghi được vào thư mục trình chiếu.",
- "js.error_forbidden": "Chỉ dành cho người biên tập.",
+ "js.error_forbidden": "Phiên đã hết hạn hoặc chỉ dành cho người biên tập: hãy đăng nhập lại (?login).",
  "js.error_not_found": "Không tìm thấy trình chiếu.",
  "js.error_network": "Yêu cầu thất bại. Vui lòng thử lại.",
  "js.selected": "Đã chọn {n}",
