@@ -233,3 +233,6 @@ body.has-selbar .toasts { bottom: 5.5rem; }
 /* Les composants ci-dessus fixent leur affichage : l'attribut hidden doit rester prioritaire. */
 .btn[hidden], .iconbtn[hidden], .linkbtn[hidden], .menu[hidden], .pl__tab[hidden], .pl__empty[hidden], .selbar[hidden], .kebab[hidden] { display: none !important; }
 .sprite { position: absolute; }
+
+dialog.panel--settings { width: min(34rem, 96vw); max-height: 92vh; overflow: auto; }
+.toasts { z-index: 130; } /* au-dessus de la visionneuse */

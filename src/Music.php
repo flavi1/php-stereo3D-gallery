@@ -54,35 +54,6 @@ final class Music
         return array_map('strval', array_keys($urls));
     }
 
-    /** Fichier .playlist.m3u le plus proche : jour, puis mois, puis année, puis racine. Null s'il n'y en a pas. */
-    public static function defaultPlaylist(Gallery $gallery, ?string $date, string $dirRel = ''): ?string
-    {
-        $chain = [];
-        $parts = [];
-        if ($date !== null && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m)) {
-            $parts = [$m[1], $m[2], $m[3]];
-        } else {
-            foreach (explode('/', $dirRel) as $i => $segment) {
-                if ($i < 3 && preg_match($i === 0 ? '/^\d{4}$/' : '/^\d{2}$/', $segment)) {
-                    $parts[] = $segment;
-                } else {
-                    break;
-                }
-            }
-        }
-        for ($n = count($parts); $n >= 0; $n--) {
-            $chain[] = implode('/', array_slice($parts, 0, $n));
-        }
-        foreach ($chain as $rel) {
-            $file = $gallery->root() . ($rel === '' ? '' : '/' . $rel) . '/.playlist.m3u';
-            $real = realpath($file);
-            if ($real !== false && is_file($real) && str_starts_with($real, $gallery->root() . DIRECTORY_SEPARATOR)) {
-                return $real;
-            }
-        }
-        return null;
-    }
-
     /** Signature d'un chemin local, pour l'adresse « ?music=… ». */
     public static function sign(string $path, string $cacheDir): string
     {

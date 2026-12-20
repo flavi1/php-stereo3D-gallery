@@ -345,18 +345,45 @@
         if (kebab.getAttribute('aria-expanded') === 'true') { S.closeMenu(true); return; }
         S.openMenu(kebab, [
             { label: t.act_add, icon: 'playlist-add', onSelect: function () { addToSlideshow([path]); } },
+            { label: t.act_download, icon: 'download', onSelect: function () { downloadOriginal(path); } },
             { label: t.act_delete, icon: 'trash', danger: true, separatorBefore: true, onSelect: function () { deleteFiles([path]); } }
         ]);
     });
+
+    // Téléchargement de l'original (jamais redimensionné), nommé comme dans la visionneuse : « 2026-11-30_10_00_00.jpg ».
+    function downloadOriginal(path) {
+        var photo = data.photos.filter(function (p) { return p.path === path; })[0];
+        if (!photo) { return; }
+        var m = /^(\d{4})\/(\d{2})\/(\d{2})\/([^/]+)$/.exec(photo.path);
+        var link = document.createElement('a');
+        link.href = photo.url;
+        link.setAttribute('download', m ? m[1] + '-' + m[2] + '-' + m[3] + '_' + m[4] : photo.name);
+        link.hidden = true;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    // Visionneuse : « Ajouter à un diaporama » pour la photo affichée.
+    var viewerAdd = $('viewer-add');
+    if (viewerAdd) {
+        viewerAdd.addEventListener('click', function () {
+            var photo = window.Stereo3DViewer && window.Stereo3DViewer.current();
+            if (photo) { addToSlideshow([photo.path]); }
+        });
+    }
+
+    // Paramètres de la galerie (tailles des images), séparés des diaporamas.
+    var settings = $('gallery-settings');
+    if (settings) {
+        $('gallery-settings-btn').addEventListener('click', function () { settings.showModal(); });
+        $('gs-close').addEventListener('click', function () { settings.close(); });
+    }
 
     $('bar-create').addEventListener('click', function () { createSlideshow(selected.slice()); });
     $('bar-add').addEventListener('click', function () { addToSlideshow(selected.slice()); });
     $('bar-delete').addEventListener('click', function () { deleteFiles(selected.slice()); });
 
-    // Aide : musique de fond
-    var helpDialog = $('music-help');
-    $('music-help-btn').addEventListener('click', function () { helpDialog.showModal(); });
-    $('music-help-close').addEventListener('click', function () { helpDialog.close(); });
 
     // ---------------------------------------------------------------- tailles des images
 

@@ -1669,6 +1669,7 @@
 
         // Pour selection.js : lancer le diaporama depuis son premier cliché.
         window.Stereo3DViewer = {
+            current: function () { return photos[state.index] || null; },
             open: function (index, play) {
                 openAt(index, true, 'keyboard');
                 if (play) { setPlaying(true, true); }

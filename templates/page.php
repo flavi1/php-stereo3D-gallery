@@ -2,7 +2,7 @@
 /**
  * Gabarit de la page. Variables : $t (textes), $title, $pageTitle, $rel, $mode (dir|range|show), $crumbs, $folders,
  * $photos, $sections, $notice, $from, $to, $days, $slideshow, $audio, $slideshows, $isEditor, $share,
- * $editorAuth, $canWrite, $canUpdate, $music, $helpDir, $helpId, $helpRoot, $modes, $data, $assetVersion ; helpers : $e (échapper), $q (chemin dans une URL), $fmt (remplacer {n}).
+ * $editorAuth, $canWrite, $canUpdate, $music, $modes, $data, $assetVersion ; helpers : $e (échapper), $q (chemin dans une URL), $fmt (remplacer {n}).
  *
  * @var array<string, string> $t
  */
@@ -38,6 +38,8 @@ foreach ($modes as $displayMode) {
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
 <?php // Icônes Tabler (licence MIT), tracé « outline » 24 px : https://tabler.io/icons ?>
 <symbol id="i-dots" viewBox="0 0 24 24"><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h8"/><path d="M16 6h4"/><circle cx="14" cy="6" r="2"/><path d="M4 12h2"/><path d="M10 12h10"/><circle cx="8" cy="12" r="2"/><path d="M4 18h10"/><path d="M18 18h2"/><circle cx="16" cy="18" r="2"/></symbol>
 <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></symbol>
 <symbol id="i-playlist-add" viewBox="0 0 24 24"><path d="M19 8h-14"/><path d="M5 12h9"/><path d="M11 16h-6"/><path d="M15 16h6"/><path d="M18 13v6"/></symbol>
 <symbol id="i-playlist-x" viewBox="0 0 24 24"><path d="M19 8h-14"/><path d="M5 12h14"/><path d="M5 16h6"/><path d="M16 16l4 4"/><path d="M20 16l-4 4"/></symbol>
@@ -84,6 +86,9 @@ foreach ($modes as $displayMode) {
         <p class="site-header__auth"><a href="?login"><?= $e($t['login']) ?></a></p>
     <?php elseif ($isEditor) : ?>
         <p class="site-header__auth"><span class="badge-editor"><?= $e($t['editor_mode']) ?></span></p>
+    <?php endif; ?>
+    <?php if ($isEditor) : ?>
+        <p class="site-header__auth"><button type="button" id="gallery-settings-btn" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg> <?= $e($t['gallery_settings_btn']) ?></button></p>
     <?php endif; ?>
     <?php if (!empty($canUpdate)) : ?>
         <form method="post" action="?update" class="site-header__auth">
@@ -227,32 +232,8 @@ foreach ($modes as $displayMode) {
             <h3 id="ssl-title"><?= $e($t['slideshows']) ?></h3>
             <ul id="ss-list" class="slideshows"></ul>
             <p id="ss-message" class="side__message" role="status"></p>
-            <p><button type="button" id="music-help-btn" class="btn" aria-haspopup="dialog"><?= $e($t['help_music_btn']) ?></button></p>
         </section>
 
-        <section class="side__section" id="profiles-box" aria-labelledby="prof-title">
-            <h3 id="prof-title"><?= $e($t['profiles_title']) ?></h3>
-            <p class="side__hint"><?= $e($t['profiles_hint']) ?></p>
-            <?php foreach (['thumb' => 'profiles_thumb', 'view' => 'profiles_view'] as $name => $key) : ?>
-                <fieldset class="side__fieldset">
-                    <legend><?= $e($t[$key]) ?></legend>
-                    <?php foreach (['width' => 'profiles_width', 'height' => 'profiles_height', 'quality' => 'profiles_quality'] as $field => $label) :
-                        [$min, $max] = \Stereo3DGallery\ImageProfiles::LIMITS[$name][$field]; ?>
-                        <div class="side__row"><label for="prof-<?= $name ?>-<?= $field ?>"><?= $e($t[$label]) ?></label>
-                            <input type="number" id="prof-<?= $name ?>-<?= $field ?>" data-profile="<?= $name ?>" data-field="<?= $field ?>"
-                                   min="<?= $min ?>" max="<?= $max ?>" step="<?= $field === 'quality' ? 1 : 16 ?>" inputmode="numeric"
-                                   value="<?= (int) $profiles[$name][$field] ?>"></div>
-                    <?php endforeach; ?>
-                </fieldset>
-            <?php endforeach; ?>
-            <div class="side__buttons">
-                <button type="button" id="prof-save" class="btn btn--primary"><?= $e($t['profiles_save']) ?></button>
-                <button type="button" id="prof-purge" class="btn"><?= $e($t['profiles_purge']) ?></button>
-            </div>
-            <p id="prof-message" class="side__message" role="status"></p>
-            <p class="side__hint"><?= $e($t['profiles_server']) ?>
-                <?= $e(implode(', ', array_map(static fn (string $k, bool $v): string => $k . ' ' . ($v ? '✓' : '✗'), array_keys($capabilities), $capabilities))) ?></p>
-        </section>
 
     <?php endif; ?>
 </aside>
@@ -276,35 +257,33 @@ foreach ($modes as $displayMode) {
 <?php endif; ?>
 
 <?php if ($isEditor) : ?>
-<dialog id="music-help" class="panel panel--wide" aria-labelledby="music-help-title">
-    <h2 id="music-help-title"><?= $e($t['help_music_title']) ?></h2>
-    <p><?= $e($t['help_music_intro']) ?></p>
-    <p><?= $e($t['help_music_dir']) ?> <code><?= $e($helpDir) ?></code></p>
-    <?php if ($helpId !== '') : ?>
-        <p><?= $e($t['help_music_this']) ?> <code><?= $e($helpDir . '/' . $helpId . '.m3u') ?></code></p>
-    <?php endif; ?>
-    <p><?= $e($t['help_music_edit']) ?></p>
-    <h3><?= $e($t['help_music_paths_title']) ?></h3>
-    <ul>
-        <li><?= $e($t['help_music_rel']) ?></li>
-        <li><?= $e($t['help_music_site']) ?></li>
-        <li><?= $e($t['help_music_origins']) ?></li>
-        <li><?= $e($t['help_music_local']) ?></li>
-    </ul>
-    <p><?= $e($t['help_music_example']) ?></p>
-    <pre class="code">#EXTM3U
-../musique/premier.mp3
-/musique/second.ogg
-~/Musique/troisieme.flac</pre>
-    <p><?= $e($t['help_music_formats']) ?></p>
-    <h3><?= $e($t['help_music_default_title']) ?></h3>
-    <p><?= $e($t['help_music_default']) ?></p>
-    <pre class="code"><?= $e($helpRoot) ?>/AAAA/MM/JJ/.playlist.m3u
-<?= $e($helpRoot) ?>/AAAA/MM/.playlist.m3u
-<?= $e($helpRoot) ?>/AAAA/.playlist.m3u
-<?= $e($helpRoot) ?>/.playlist.m3u</pre>
+<dialog id="gallery-settings" class="panel panel--settings" aria-labelledby="gs-title">
+    <h2 id="gs-title"><?= $e($t['gallery_settings_title']) ?></h2>
+    <section class="side__section" id="profiles-box" aria-labelledby="prof-title">
+        <h3 id="prof-title"><?= $e($t['profiles_title']) ?></h3>
+        <p class="side__hint"><?= $e($t['profiles_hint']) ?></p>
+        <?php foreach (['thumb' => 'profiles_thumb', 'view' => 'profiles_view'] as $name => $key) : ?>
+            <fieldset class="side__fieldset">
+                <legend><?= $e($t[$key]) ?></legend>
+                <?php foreach (['width' => 'profiles_width', 'height' => 'profiles_height', 'quality' => 'profiles_quality'] as $field => $label) :
+                    [$min, $max] = \Stereo3DGallery\ImageProfiles::LIMITS[$name][$field]; ?>
+                    <div class="side__row"><label for="prof-<?= $name ?>-<?= $field ?>"><?= $e($t[$label]) ?></label>
+                        <input type="number" id="prof-<?= $name ?>-<?= $field ?>" data-profile="<?= $name ?>" data-field="<?= $field ?>"
+                               min="<?= $min ?>" max="<?= $max ?>" step="<?= $field === 'quality' ? 1 : 16 ?>" inputmode="numeric"
+                               value="<?= (int) $profiles[$name][$field] ?>"></div>
+                <?php endforeach; ?>
+            </fieldset>
+        <?php endforeach; ?>
+        <div class="side__buttons">
+            <button type="button" id="prof-save" class="btn btn--primary"><?= $e($t['profiles_save']) ?></button>
+            <button type="button" id="prof-purge" class="btn"><?= $e($t['profiles_purge']) ?></button>
+        </div>
+        <p id="prof-message" class="side__message" role="status"></p>
+        <p class="side__hint"><?= $e($t['profiles_server']) ?>
+            <?= $e(implode(', ', array_map(static fn (string $k, bool $v): string => $k . ' ' . ($v ? '✓' : '✗'), array_keys($capabilities), $capabilities))) ?></p>
+    </section>
     <div class="panel__buttons panel__buttons--end">
-        <button type="button" id="music-help-close" class="btn"><?= $e($t['close']) ?></button>
+        <button type="button" id="gs-close" class="btn"><?= $e($t['close']) ?></button>
     </div>
 </dialog>
 <?php endif; ?>
@@ -332,6 +311,9 @@ foreach ($modes as $displayMode) {
                     <span class="btn-split__arrow" aria-hidden="true">▾</span>
                 </span>
             </span>
+            <?php if ($isEditor) : ?>
+                <button type="button" id="viewer-add" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-playlist-add"/></svg> <?= $e($t['js.act_add']) ?></button>
+            <?php endif; ?>
             <?php if ($share && $slideshow !== null) : ?>
                 <button type="button" id="viewer-share" class="btn"><?= $e($t['share']) ?></button>
             <?php endif; ?>

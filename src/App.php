@@ -410,12 +410,6 @@ final class App
             $sections[] = ['heading' => null, 'date' => null, 'photos' => $list];
         }
 
-        if ($mode !== 'show') { // vues non enregistrées : .playlist.m3u du jour, du mois, de l'année ou de la racine
-            $playlist = Music::defaultPlaylist($gallery, $from !== '' && Slideshows::validDate($from) ? $from : ($to !== '' && Slideshows::validDate($to) ? $to : null), $rel);
-            if ($playlist !== null) {
-                $music = Music::tracks($playlist, $gallery, $server, $options, self::cacheDir($gallery->root(), $options));
-            }
-        }
         $base = self::basePath($server);
         $profiles = self::profiles(self::cacheDir($gallery->root(), $options), $options)->get();
         $maxW = $profiles['thumb']['width'];
@@ -495,9 +489,6 @@ final class App
             'slideshow' => $slideshow,
             'audio' => $audio,
             'music' => $music,
-            'helpDir' => $isEditor ? $store->dir() : '',
-            'helpId' => $slideshow['id'] ?? '',
-            'helpRoot' => $isEditor ? $gallery->root() : '',
             'slideshows' => $slideshows,
             'isEditor' => $isEditor,
             'share' => $share,

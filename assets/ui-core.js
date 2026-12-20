@@ -127,7 +127,7 @@
                 resolve('s3dResult' in dialog ? dialog.s3dResult : result);
             });
             dialog.addEventListener('click', function (event) { if (event.target === dialog) { dialog.close(); } }); // clic sur le fond
-            document.body.appendChild(dialog);
+            (document.querySelector('#viewer:not([hidden])') || document.body).appendChild(dialog); // dans la visionneuse (plein écran) si elle est ouverte
             dialog.showModal();
             if (options.onOpen) { options.onOpen(dialog); }
             var auto = focusTarget || dialog.querySelector('[data-autofocus]');

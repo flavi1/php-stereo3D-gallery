@@ -474,7 +474,7 @@ same(404, App::respond(['music' => $q['music'], 'sig' => $q['sig']], $ms, $mg, $
 same(404, App::respond(['music' => $q['music'], 'sig' => 'faux'], $ms, $mg, $ol)->status, 'route ?music= : signature fausse = 404');
 putenv($homeBefore === false ? 'HOME' : "HOME=$homeBefore");
 
-// diaporama enregistré : son <id>.m3u ; vues non enregistrées : .playlist.m3u le plus proche
+// diaporama enregistré : son <id>.m3u
 $mstore = new Slideshows($mg);
 $r = App::respond(['show' => 'ete'], $ms, $mg, $o);
 same(['/musique/a.mp3', '/zic/c.mp3', '/zic/d.ogg', '/musique/b.ogg'], $data($r)['music'], 'diaporama : morceaux de <id>.m3u');
@@ -482,18 +482,12 @@ check(str_contains($r->body, 'id="viewer-music"'), 'bouton musique présent');
 unlink("$mg/ete.m3u");
 $r = App::respond(['show' => 'ete'], $ms, $mg, $o);
 check(!str_contains($r->body, 'id="viewer-music"') && $data($r)['music'] === [], 'sans m3u : pas de bouton musique');
+// plus de playlist par défaut : un .playlist.m3u est ignoré, les vues non enregistrées n'ont pas de musique
 file_put_contents("$mg/.playlist.m3u", "musique/a.mp3\n");
-file_put_contents("$mg/2026/.playlist.m3u", "../musique/b.ogg\n");
-file_put_contents("$mg/2026/12/01/.playlist.m3u", "../../../musique/a.mp3\n../../../musique/b.ogg\n");
-same("$mg/2026/12/01/.playlist.m3u", Music::defaultPlaylist($mgal, '2026-12-01'), 'playlist du jour prioritaire');
-same("$mg/2026/.playlist.m3u", Music::defaultPlaylist($mgal, '2026-11-30'), 'sinon celle de l’année (pas de mois ici)');
-same("$mg/.playlist.m3u", Music::defaultPlaylist($mgal, '2025-01-01'), 'sinon celle de la racine');
-same("$mg/2026/12/01/.playlist.m3u", Music::defaultPlaylist($mgal, null, '2026/12/01'), 'dossier AAAA/MM/JJ : même chaîne');
-same("$mg/.playlist.m3u", Music::defaultPlaylist($mgal, null, 'musique'), 'dossier hors calendrier : racine');
-same(['/musique/a.mp3', '/musique/b.ogg'], $data(App::respond(['dir' => '2026/12/01'], $ms, $mg, $o))['music'], 'page de dossier : playlist du jour');
-same(['/musique/b.ogg'], $data(App::respond(['from' => '2026-11-30', 'to' => '2026-12-01'], $ms, $mg, $o))['music'], 'période : playlist de la date de début');
-same(['/musique/a.mp3'], $data(App::respond([], $ms, $mg, $o))['music'], 'racine : .playlist.m3u de la racine');
-check(!is_file($mg . '/ete.m3u') && !str_contains(implode(' ', $data(App::respond(['show' => 'ete'], $ms, $mg, $o))['music']), 'a.mp3'), 'diaporama enregistré sans m3u : pas de playlist par défaut');
+file_put_contents("$mg/2026/12/01/.playlist.m3u", "../../../musique/a.mp3\n");
+same([], $data(App::respond(['dir' => '2026/12/01'], $ms, $mg, $o))['music'], 'dossier : pas de musique par défaut');
+same([], $data(App::respond([], $ms, $mg, $o))['music'], 'racine : pas de musique par défaut');
+check(!method_exists(Music::class, 'defaultPlaylist') && !str_contains(App::respond([], $ms, $mg, $oe ?? $o)->body, 'music-help'), 'plus de playlist par défaut ni de bouton d’aide');
 removeTree($mg);
 removeTree($ext);
 removeTree($mcache);
