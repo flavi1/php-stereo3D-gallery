@@ -592,7 +592,7 @@ final class App
             return self::update($server, $options);
         }
         $api = (string) ($get['api'] ?? '');
-        if (!in_array($api, ['save', 'delete', 'profiles', 'purge', 'create', 'add', 'files-delete', 'audio-save', 'upload', 'ping'], true)) {
+        if (!in_array($api, ['save', 'delete', 'profiles', 'purge', 'create', 'add', 'files-delete', 'audio-save', 'upload', 'ping', 'duplicate'], true)) {
             return self::text(404, 'Page introuvable.');
         }
         if (!self::isEditor($options)) {
@@ -648,6 +648,8 @@ final class App
         if ($api === 'add') {
             $paths = is_array($data['paths'] ?? null) ? array_values($data['paths']) : [];
             $result = $id === null ? ['error' => 'invalid'] : $store->add($id, $paths, $gallery);
+        } elseif ($api === 'duplicate') {
+            $result = $id === null ? ['error' => 'invalid'] : $store->duplicate($id, is_string($data['title'] ?? null) ? $data['title'] : '', $gallery);
         } elseif ($api === 'create') {
             $id = null; // « create » ne remplace jamais un diaporama existant
             $result = $store->save($data, $gallery, null);

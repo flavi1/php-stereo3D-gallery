@@ -294,5 +294,9 @@
  "js.interval_auto": "Tốc độ tự động: {n} giây mỗi ảnh",
  "gallery_settings_btn": "Cài đặt",
  "gallery_settings_title": "Cài đặt thư viện",
- "js.act_download": "Tải xuống"
+ "js.act_download": "Tải xuống",
+ "js.dup": "Nhân bản",
+ "js.dup_aria": "Nhân bản trình chiếu {title}",
+ "js.dup_title": "{title} (bản sao)",
+ "js.dup_done": "Đã tạo trình chiếu “{title}”."
 }

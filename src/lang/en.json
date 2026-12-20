@@ -294,5 +294,9 @@
  "js.interval_auto": "Automatic speed: {n} s per photo",
  "gallery_settings_btn": "Settings",
  "gallery_settings_title": "Gallery settings",
- "js.act_download": "Download"
+ "js.act_download": "Download",
+ "js.dup": "Duplicate",
+ "js.dup_aria": "Duplicate slideshow {title}",
+ "js.dup_title": "{title} (copy)",
+ "js.dup_done": "Slideshow “{title}” created."
 }

@@ -810,6 +810,12 @@ $r = $mk('create', ['title' => 'Via create', 'photos' => ['2026/12/05/10_01_00.j
 $created = json_decode((string) $r->body, true);
 same([200, 'via-create'], [$r->status, $created['id'] ?? null], 'API create');
 same(403, $mk('create', ['title' => 'x', 'photos' => ['2026/12/05/10_01_00.jpg']], ['editor' => false])->status, 'API create : visiteur refusé');
+$r = $mk('duplicate', ['id' => 'via-create', 'title' => 'Via create (copie)']);
+$dj = json_decode((string) $r->body, true);
+same([200, 'via-create-copie'], [$r->status, $dj['id'] ?? null], 'API duplicate : nouvelle liste');
+same($ps->load('via-create')['photos'], $ps->load('via-create-copie')['photos'] ?? null, 'duplicate : mêmes photos, dans le même ordre');
+same(404, $mk('duplicate', ['id' => 'inconnu', 'title' => 'x'])->status, 'duplicate : inconnu = 404');
+same(403, $mk('duplicate', ['id' => 'via-create', 'title' => 'x'], ['editor' => false])->status, 'duplicate : visiteur refusé');
 $r = $mk('add', ['id' => 'via-create', 'paths' => ['2026/12/05/10_01_00.jpg']]);
 same([200, 0, 1], [$r->status, json_decode((string) $r->body, true)['added'] ?? null, json_decode((string) $r->body, true)['skipped'] ?? null], 'API add : doublon ignoré');
 $r = $mk('save', ['id' => 'via-create', 'version' => 'perime', 'title' => 'Via create', 'photos' => ['2026/12/05/10_01_00.jpg']]);

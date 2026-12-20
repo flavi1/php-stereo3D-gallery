@@ -890,8 +890,10 @@
         });
     }
 
-    function go(step) {
-        state.slideDir = step > 0 ? 'next' : 'prev';
+    // L'effet de glissement n'accompagne que le geste du doigt (swiped) : jamais les flèches, les boutons ni le diaporama
+    // automatique, où il fatigue (surtout en 3D).
+    function go(step, swiped) {
+        state.slideDir = swiped ? (step > 0 ? 'next' : 'prev') : null;
         show(L.wrapIndex(state.index, photos.length, step, true), true);
     }
 
@@ -1741,7 +1743,7 @@
                     el.stage.style.setProperty('--swipe-x', (dx < 0 ? '-' : '') + '100vw');
                     el.stage.style.setProperty('--swipe-o', '0');
                 }
-                go(dx < 0 ? 1 : -1);
+                go(dx < 0 ? 1 : -1, true);
                 return;
             }
             if (wasDragging) { endSwipe(); } // geste annulé : la photo revient en place (transition CSS)

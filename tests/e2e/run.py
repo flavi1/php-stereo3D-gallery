@@ -924,6 +924,28 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     shutil.move(str(gallery / ".trash" / victim), str(gallery / victim))
     shutil.rmtree(gallery / ".trash", ignore_errors=True)
 
+    # dupliquer un diaporama (photos, vitesse et liste audio copiées)
+    page.goto(base)
+    page.locator("#ss-list li", has_text="Mon test").get_by_role("button", name="Dupliquer").click()
+    page.wait_for_function("() => document.querySelector('#ss-list').textContent.includes('Mon test (copie)')")
+    orig, copy = read_json(gallery / "mon-test.diaporama.json"), read_json(gallery / "mon-test-copie.diaporama.json")
+    c.check(copy["photos"] == orig["photos"] and copy["interval"] == orig["interval"] and copy["title"] == "Mon test (copie)", "dupliquer : mêmes photos, même vitesse, titre « (copie) »")
+    c.check((gallery / "mon-test-copie.m3u").is_file() and (gallery / "mon-test.m3u").is_file(), "dupliquer : la liste audio est copiée")
+    row = page.locator("#ss-list li", has_text="Mon test (copie)")
+    row.get_by_role("button", name="Supprimer le diaporama").click()
+    page.locator("dialog[open] .btn--danger").click()
+    page.wait_for_function("() => !document.querySelector('#ss-list').textContent.includes('(copie)')")
+    (gallery / "mon-test.m3u").unlink(missing_ok=True)
+
+    # effet de glissement : seulement pour le geste du doigt, pas pour les flèches
+    page.goto(f"{base}?show=mon-test")
+    page.locator("#slideshow-play").wait_for()
+    page.click("#slideshow-play")
+    page.wait_for_function("() => !document.querySelector('#viewer').hidden && !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    page.keyboard.press("ArrowRight")
+    c.check(page.evaluate("() => document.getElementById('viewer-svg').getAttribute('class') || ''").find("slide-") < 0, "flèche : aucun effet de glissement")
+    page.keyboard.press("Escape")
+
     # suppression du diaporama
     page.goto(base)
     row = page.locator("#ss-list li", has_text="Mon test")

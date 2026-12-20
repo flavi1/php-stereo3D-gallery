@@ -294,5 +294,9 @@
  "js.interval_auto": "Vitesse automatique : {n} s par photo",
  "gallery_settings_btn": "Paramètres",
  "gallery_settings_title": "Paramètres de la galerie",
- "js.act_download": "Télécharger"
+ "js.act_download": "Télécharger",
+ "js.dup": "Dupliquer",
+ "js.dup_aria": "Dupliquer le diaporama {title}",
+ "js.dup_title": "{title} (copie)",
+ "js.dup_done": "Diaporama « {title} » créé."
 }

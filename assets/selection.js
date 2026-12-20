@@ -175,6 +175,20 @@
                 copy.addEventListener('click', function () { copyLink(show.id, copy, messageEl); });
                 actions.appendChild(copy);
             }
+            var dup = S.el('button', 'iconbtn');
+            dup.type = 'button';
+            dup.setAttribute('aria-label', fmt(t.dup_aria, { title: show.title }));
+            dup.title = t.dup;
+            dup.appendChild(S.icon('copy'));
+            dup.addEventListener('click', function () {
+                dup.setAttribute('aria-busy', 'true');
+                request('duplicate', { id: show.id, title: fmt(t.dup_title, { title: show.title }) }).then(function (result) {
+                    dup.removeAttribute('aria-busy');
+                    if (!result.ok) { S.toast(S.errorText(result)); return; }
+                    afterChange(result.json.slideshows, fmt(t.dup_done, { title: fmt(t.dup_title, { title: show.title }) }), result.json.id);
+                }, function () { dup.removeAttribute('aria-busy'); S.toast(t.error_network); });
+            });
+            actions.appendChild(dup);
             var del = S.el('button', 'iconbtn iconbtn--danger');
             del.type = 'button';
             del.setAttribute('aria-label', fmt(t.sdel_aria, { title: show.title }));

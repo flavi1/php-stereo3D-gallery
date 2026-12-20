@@ -294,5 +294,9 @@
  "js.interval_auto": "ល្បឿនស្វ័យប្រវត្តិ៖ {n} វិនាទីក្នុងមួយរូប",
  "gallery_settings_btn": "ការកំណត់",
  "gallery_settings_title": "ការកំណត់វិចិត្រសាល",
- "js.act_download": "ទាញយក"
+ "js.act_download": "ទាញយក",
+ "js.dup": "ចម្លង",
+ "js.dup_aria": "ចម្លងស្លាយ {title}",
+ "js.dup_title": "{title} (ច្បាប់ចម្លង)",
+ "js.dup_done": "បានបង្កើតស្លាយ “{title}”។"
 }

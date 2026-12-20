@@ -270,6 +270,24 @@ final class Slideshows
     }
 
     /** Fichier « <id>.m3u » du fond sonore, à côté du diaporama (même identifiant). */
+    /** Copie un diaporama sous un nouveau titre (photos, vitesse et liste audio « .m3u »). */
+    public function duplicate(string $id, string $title, Gallery $gallery): array
+    {
+        $source = $this->load($id);
+        if ($source === null) {
+            return ['error' => 'not_found'];
+        }
+        $result = $this->save(['title' => $title !== '' ? $title : (string) $source['title'], 'interval' => $source['interval'], 'photos' => $source['photos']], $gallery, null);
+        if (isset($result['error'])) {
+            return $result;
+        }
+        $m3u = $this->playlistFile($id);
+        if (is_file($m3u)) {
+            @copy($m3u, $this->playlistFile($result['id']));
+        }
+        return $result;
+    }
+
     public function playlistFile(string $id): string
     {
         return $this->dir . DIRECTORY_SEPARATOR . $id . '.m3u';
