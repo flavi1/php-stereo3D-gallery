@@ -151,7 +151,32 @@
         window.setTimeout(function () { region.textContent = text; }, 40);
     }
 
-    function intervalSeconds() { return L.INTERVALS[state.intervalIndex]; }
+    // Vitesse automatique (diaporama « synchronisé sur l'audio ») : la dernière photo se termine avec le dernier morceau.
+    var auto = { on: false, seconds: 0 };
+
+    function intervalSeconds() { return auto.on && auto.seconds > 0 ? auto.seconds : L.INTERVALS[state.intervalIndex]; }
+
+    function measureTrack(url) {
+        return new Promise(function (resolve) {
+            var probe = new Audio();
+            var done = function (value) { probe.removeAttribute('src'); resolve(value); };
+            var timer = window.setTimeout(function () { done(NaN); }, 10000);
+            probe.preload = 'metadata';
+            probe.addEventListener('loadedmetadata', function () { window.clearTimeout(timer); done(probe.duration); });
+            probe.addEventListener('error', function () { window.clearTimeout(timer); done(NaN); });
+            probe.src = url;
+        });
+    }
+
+    function computeAuto() {
+        if (!auto.on || !tracks.length || !photos.length) { auto.seconds = 0; return Promise.resolve(); }
+        return Promise.all(tracks.map(measureTrack)).then(function (durations) {
+            var total = durations.reduce(function (sum, d) { return sum + (isFinite(d) ? d : 0); }, 0);
+            auto.seconds = total > 0 ? Math.min(600, Math.max(1, Math.round(total / photos.length * 10) / 10)) : 0;
+            updateInterval();
+            if (state.playing) { schedule(); }
+        });
+    }
 
     // ---------------------------------------------------------------- réglages de couleur
 
@@ -967,10 +992,17 @@
     }
 
     function updateInterval() {
-        el.interval.textContent = fmt(t.interval, speedParams());
+        var autoNow = auto.on && auto.seconds > 0;
+        el.interval.textContent = fmt(autoNow ? t.interval_auto : t.interval, speedParams());
     }
 
     function changeSpeed(faster) {
+        if (auto.on) { // un réglage manuel quitte la vitesse automatique (pour cette visite seulement)
+            auto.on = false;
+            var nearest = 0;
+            L.INTERVALS.forEach(function (n, i) { if (Math.abs(n - auto.seconds) < Math.abs(L.INTERVALS[nearest] - auto.seconds)) { nearest = i; } });
+            state.intervalIndex = auto.seconds > 0 ? nearest : state.intervalIndex;
+        }
         var next = L.stepInterval(state.intervalIndex, faster ? -1 : 1);
         if (next !== state.intervalIndex) {
             state.intervalIndex = next;
@@ -1515,13 +1547,16 @@
         started = true;
         loadPrefs();
         if (data.viewmode && modeLabels[data.viewmode]) { state.mode = data.viewmode; state.modeFromUrl = true; } // « ?viewmode=… » : pour cette page, sans toucher aux préférences enregistrées
-        if (data.slideshow && data.slideshow.interval) { // la vitesse enregistrée avec le diaporama, sans toucher aux préférences
+        if (data.slideshow && data.slideshow.interval === 0 && data.music && data.music.length) {
+            auto.on = true; // durée de l'audio / nombre de photos, mesurée par le navigateur (voir computeAuto)
+        } else if (data.slideshow && data.slideshow.interval) { // la vitesse enregistrée avec le diaporama, sans toucher aux préférences
             var wanted = L.INTERVALS.indexOf(data.slideshow.interval);
             if (wanted >= 0) { state.intervalIndex = wanted; }
         }
         pauseLabel = el.play.getAttribute('data-pause');
         buildScene();
         updateInterval();
+        computeAuto();
 
         // Vignettes : un clic ouvre la visionneuse (sans JavaScript, le lien ouvre l'image d'origine).
         Array.prototype.forEach.call(document.querySelectorAll('a.thumb[data-index]'), function (a) {
@@ -1633,6 +1668,26 @@
             open: function (index, play) {
                 openAt(index, true, 'keyboard');
                 if (play) { setPlaying(true, true); }
+            },
+            /**
+             * Met à jour la liste de lecture quand l'éditeur la modifie sans recharger la page :
+             * { photos: [...], tracks: [urls], interval: 0 (auto) | secondes }.
+             */
+            update: function (next) {
+                if (next.photos) { photos.splice.apply(photos, [0, photos.length].concat(next.photos)); }
+                if (next.tracks) {
+                    tracks = next.tracks.slice();
+                    trackIndex = 0;
+                    if (audio) { audio.pause(); audio.removeAttribute('src'); }
+                }
+                if (typeof next.interval === 'number') {
+                    auto.on = next.interval === 0 && tracks.length > 0;
+                    var idx = L.INTERVALS.indexOf(next.interval);
+                    if (idx >= 0) { state.intervalIndex = idx; }
+                }
+                auto.seconds = 0;
+                updateInterval();
+                computeAuto();
             }
         };
 

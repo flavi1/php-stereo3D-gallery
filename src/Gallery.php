@@ -94,6 +94,38 @@ final class Gallery
         return $real !== false && is_file($real) && $this->inside($real) ? $real : null;
     }
 
+    /**
+     * Fichiers son de la galerie (hors dossiers cachés), chemins relatifs triés : la bibliothèque proposée à
+     * l'éditeur pour composer une playlist audio.
+     *
+     * @return list<string>
+     */
+    public function audioFiles(int $limit = 500): array
+    {
+        $found = [];
+        $walk = function (string $abs, string $rel, int $depth) use (&$walk, &$found, $limit): void {
+            if ($depth > 6 || count($found) >= $limit) {
+                return;
+            }
+            $names = @scandir($abs) ?: [];
+            sort($names, SORT_NATURAL | SORT_FLAG_CASE);
+            foreach ($names as $name) {
+                if ($name === '' || $name[0] === '.' || count($found) >= $limit) {
+                    continue;
+                }
+                $full = $abs . DIRECTORY_SEPARATOR . $name;
+                $path = $rel === '' ? $name : "$rel/$name";
+                if (is_dir($full) && !is_link($full)) {
+                    $walk($full, $path, $depth + 1);
+                } elseif (in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), self::AUDIO_EXTENSIONS, true) && is_file($full)) {
+                    $found[] = $path;
+                }
+            }
+        };
+        $walk($this->root, '', 0);
+        return $found;
+    }
+
     public static function isImageName(string $name): bool
     {
         return in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), self::IMAGE_EXTENSIONS, true);

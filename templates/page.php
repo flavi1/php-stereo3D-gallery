@@ -1,7 +1,7 @@
 <?php
 /**
  * Gabarit de la page. Variables : $t (textes), $title, $pageTitle, $rel, $mode (dir|range|show), $crumbs, $folders,
- * $photos, $sections, $notice, $from, $to, $days, $slideshow, $reopen, $slideshows, $isEditor, $share,
+ * $photos, $sections, $notice, $from, $to, $days, $slideshow, $audio, $slideshows, $isEditor, $share,
  * $editorAuth, $canWrite, $canUpdate, $music, $helpDir, $helpId, $helpRoot, $modes, $data, $assetVersion ; helpers : $e (échapper), $q (chemin dans une URL), $fmt (remplacer {n}).
  *
  * @var array<string, string> $t
@@ -24,12 +24,35 @@ foreach ($modes as $displayMode) {
 <title><?= $e($pageTitle) ?></title>
 <link rel="icon" href="?asset=favicon.svg&amp;v=<?= $assetVersion('favicon.svg') ?>" type="image/svg+xml">
 <link rel="stylesheet" href="?asset=viewer.css&amp;v=<?= $assetVersion('viewer.css') ?>">
+<link rel="stylesheet" href="?asset=ui.css&amp;v=<?= $assetVersion('ui.css') ?>">
 <script src="?asset=stereo-layout.js&amp;v=<?= $assetVersion('stereo-layout.js') ?>" defer></script>
 <script src="?asset=viewer.js&amp;v=<?= $assetVersion('viewer.js') ?>" defer></script>
+<?php if ($isEditor) : ?>
+<script src="?asset=ui-core.js&amp;v=<?= $assetVersion('ui-core.js') ?>" defer></script>
+<script src="?asset=playlist.js&amp;v=<?= $assetVersion('playlist.js') ?>" defer></script>
+<?php endif; ?>
 <script src="?asset=selection.js&amp;v=<?= $assetVersion('selection.js') ?>" defer></script>
 <script src="?asset=lang.js&amp;v=<?= $assetVersion('lang.js') ?>" defer></script>
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
+<?php // Icônes Tabler (licence MIT), tracé « outline » 24 px : https://tabler.io/icons ?>
+<symbol id="i-dots" viewBox="0 0 24 24"><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></symbol>
+<symbol id="i-playlist-add" viewBox="0 0 24 24"><path d="M19 8h-14"/><path d="M5 12h9"/><path d="M11 16h-6"/><path d="M15 16h6"/><path d="M18 13v6"/></symbol>
+<symbol id="i-playlist-x" viewBox="0 0 24 24"><path d="M19 8h-14"/><path d="M5 12h14"/><path d="M5 16h6"/><path d="M16 16l4 4"/><path d="M20 16l-4 4"/></symbol>
+<symbol id="i-playlist" viewBox="0 0 24 24"><path d="M14 17v-13h4"/><path d="M3 6h7"/><path d="M3 10h7"/><path d="M3 14h4"/><path d="M14 17m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6 -6l6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"/></symbol>
+<symbol id="i-grip" viewBox="0 0 24 24"><path d="M9 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M9 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M9 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M15 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M15 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M15 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13 -8z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5l10 -10"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5l0 14"/><path d="M5 12l14 0"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 9l5 -5l5 5"/><path d="M12 4l0 12"/></symbol>
+<symbol id="i-music" viewBox="0 0 24 24"><path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M9 17v-13h10v13"/><path d="M9 8h10"/></symbol>
+<symbol id="i-photo" viewBox="0 0 24 24"><path d="M15 8h.01"/><path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12z"/><path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5"/><path d="M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3"/></symbol>
+</svg>
 <a class="skip-link" href="#main"><?= $e($t['skip']) ?></a>
 <a class="skip-link" href="#panel"><?= $e($t['panel_title']) ?></a>
 
@@ -92,8 +115,43 @@ foreach ($modes as $displayMode) {
         <?php else : ?>
             <noscript><p><?= $e($t['no_js']) ?></p></noscript>
             <?php if ($slideshow !== null) : ?>
-                <p><button type="button" id="slideshow-play" class="btn btn--primary" hidden><?= $e($t['slideshow_play']) ?></button></p>
+                <p id="slideshow-play-row"><button type="button" id="slideshow-play" class="btn btn--primary" hidden><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-play"/></svg> <?= $e($t['slideshow_play']) ?></button></p>
             <?php endif; ?>
+        <?php if ($isEditor && $slideshow !== null) : ?>
+            <?php // Éditeur de liste de lecture : rempli par playlist.js (sans JavaScript, la grille ci-dessous reste affichée). ?>
+            <div id="playlist" class="pl" data-id="<?= $e($slideshow['id']) ?>" hidden>
+                <div class="pl__head">
+                    <div class="pl__field"><label for="pl-title"><?= $e($t['slideshow_title']) ?></label>
+                        <input type="text" id="pl-title" maxlength="120" autocomplete="off" value="<?= $e($slideshow['title']) ?>"></div>
+                    <div class="pl__field"><label for="pl-speed"><?= $e($t['speed']) ?></label>
+                        <select id="pl-speed" data-label="<?= $e($t['speed_option']) ?>"></select></div>
+                    <p id="pl-summary" class="pl__summary"></p>
+                    <p id="pl-save-state" class="pl__state" role="status"></p>
+                </div>
+                <div class="pl__tabs" role="tablist" aria-label="<?= $e($t['pl_tabs']) ?>">
+                    <button type="button" role="tab" id="pl-tab-photos" aria-controls="pl-panel-photos" aria-selected="true" class="pl__tab"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-photo"/></svg> <?= $e($t['pl_tab_photos']) ?> <span id="pl-count-photos" class="count"></span></button>
+                    <button type="button" role="tab" id="pl-tab-audio" aria-controls="pl-panel-audio" aria-selected="false" tabindex="-1" class="pl__tab"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-music"/></svg> <?= $e($t['pl_tab_audio']) ?> <span id="pl-count-audio" class="count"></span></button>
+                </div>
+                <div id="pl-panel-photos" role="tabpanel" aria-labelledby="pl-tab-photos" class="pl__panel" tabindex="-1">
+                    <ol id="pl-photos" class="pl__list"></ol>
+                    <p id="pl-photos-empty" class="pl__empty" hidden><?= $e($t['pl_empty']) ?></p>
+                </div>
+                <div id="pl-panel-audio" role="tabpanel" aria-labelledby="pl-tab-audio" class="pl__panel" tabindex="-1" hidden>
+                    <div class="pl__tools">
+                        <label for="pl-library" class="sr-only"><?= $e($t['au_library']) ?></label>
+                        <select id="pl-library"></select>
+                        <button type="button" id="pl-add-track" class="btn"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg> <?= $e($t['au_add']) ?></button>
+                        <label class="btn pl__upload"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-upload"/></svg> <?= $e($t['au_upload']) ?>
+                            <input type="file" id="pl-upload" accept="audio/*,.mp3,.ogg,.oga,.opus,.flac,.wav,.m4a,.aac" multiple class="sr-only"></label>
+                    </div>
+                    <ol id="pl-tracks" class="pl__list"></ol>
+                    <p id="pl-tracks-empty" class="pl__empty" hidden><?= $e($t['au_empty']) ?></p>
+                    <p id="pl-audio-total" class="pl__summary"></p>
+                </div>
+                <p class="pl__danger"><button type="button" id="pl-delete" class="btn btn--danger"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-trash"/></svg> <?= $e($t['pl_delete']) ?></button></p>
+            </div>
+        <?php endif; ?>
+            <div id="grid-fallback">
             <?php foreach ($sections as $n => $section) : ?>
                 <?php if ($section['heading'] !== null) : ?>
                     <h3 class="day-heading" id="day-<?= $e((string) $section['date']) ?>"><?= $e($section['heading']) ?></h3>
@@ -120,11 +178,14 @@ foreach ($modes as $displayMode) {
                                 <label class="pick"><input type="checkbox" data-path="<?= $e($photo['path']) ?>">
                                     <span class="pick__box" aria-hidden="true"></span>
                                     <span class="sr-only"><?= $e($t['js.pick']) ?> : <?= $e($photo['title']) ?></span></label>
+                                <button type="button" class="kebab" aria-haspopup="menu" aria-expanded="false" data-path="<?= $e($photo['path']) ?>"
+                                        aria-label="<?= $e($fmt($t['js.act_actions_for'], ['{name}' => $photo['title']])) ?>"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-dots"/></svg></button>
                             <?php endif; ?>
                         </li>
                     <?php endforeach; ?>
                 </ul>
             <?php endforeach; ?>
+            </div>
         <?php endif; ?>
     </section>
 </main>
@@ -161,28 +222,10 @@ foreach ($modes as $displayMode) {
         </form>
     <?php endif; ?>
 
-    <?php if ($slideshow !== null && $reopen !== null) : ?>
-        <p class="side__section"><a href="<?= $e($reopen) ?>"><?= $e($t['slideshow_reopen']) ?></a></p>
-    <?php endif; ?>
-
     <?php if ($isEditor) : ?>
-        <section class="side__section" id="selection-box" aria-labelledby="sel-title">
-            <h3 id="sel-title"><?= $e($t['save_title']) ?></h3>
-            <p id="sel-count" class="side__count"></p>
-            <div class="side__buttons">
-                <button type="button" id="sel-all" class="btn"><?= $e($t['select_all']) ?></button>
-                <button type="button" id="sel-none" class="btn"><?= $e($t['select_none']) ?></button>
-            </div>
-            <div class="side__row"><label for="ss-title"><?= $e($t['slideshow_title']) ?></label>
-                <input type="text" id="ss-title" maxlength="120" autocomplete="off" value="<?= $e($slideshow['title'] ?? '') ?>"></div>
-            <div class="side__row"><label for="ss-speed"><?= $e($t['speed']) ?></label>
-                <select id="ss-speed" data-label="<?= $e($t['speed_option']) ?>"></select></div>
-            <div class="side__buttons">
-                <button type="button" id="ss-save" class="btn btn--primary"<?= $canWrite ? '' : ' disabled' ?>><?= $e($t['save_new']) ?></button>
-                <?php if ($slideshow !== null) : ?>
-                    <button type="button" id="ss-update" class="btn" data-label="<?= $e($t['save_update']) ?>"<?= $canWrite ? '' : ' disabled' ?>><?= $e($fmt($t['save_update'], ['{title}' => $slideshow['title']])) ?></button>
-                <?php endif; ?>
-            </div>
+        <section class="side__section" id="slideshows-box" aria-labelledby="ssl-title">
+            <h3 id="ssl-title"><?= $e($t['slideshows']) ?></h3>
+            <ul id="ss-list" class="slideshows"></ul>
             <p id="ss-message" class="side__message" role="status"></p>
             <p><button type="button" id="music-help-btn" class="btn" aria-haspopup="dialog"><?= $e($t['help_music_btn']) ?></button></p>
         </section>
@@ -211,13 +254,26 @@ foreach ($modes as $displayMode) {
                 <?= $e(implode(', ', array_map(static fn (string $k, bool $v): string => $k . ' ' . ($v ? '✓' : '✗'), array_keys($capabilities), $capabilities))) ?></p>
         </section>
 
-        <section class="side__section" aria-labelledby="ssl-title">
-            <h3 id="ssl-title"><?= $e($t['slideshows']) ?></h3>
-            <ul id="ss-list" class="slideshows"></ul>
-        </section>
     <?php endif; ?>
 </aside>
 </div>
+
+<?php if ($isEditor) : ?>
+<div id="selbar" class="selbar" role="region" aria-label="<?= $e($t['bar_label']) ?>" hidden>
+    <p id="sel-count" class="selbar__count" aria-live="polite"></p>
+    <div class="selbar__links">
+        <button type="button" id="sel-all" class="linkbtn"><?= $e($t['select_all']) ?></button>
+        <button type="button" id="sel-none" class="linkbtn"><?= $e($t['select_none']) ?></button>
+    </div>
+    <div class="selbar__actions">
+        <button type="button" id="bar-create" class="btn btn--primary"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-playlist-add"/></svg> <?= $e($t['bar_create']) ?></button>
+        <button type="button" id="bar-add" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-playlist"/></svg> <?= $e($t['bar_add']) ?></button>
+        <button type="button" id="bar-delete" class="btn btn--danger"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-trash"/></svg> <?= $e($t['bar_delete']) ?></button>
+        <button type="button" id="bar-clear" class="iconbtn" aria-label="<?= $e($t['bar_clear']) ?>"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>
+    </div>
+</div>
+<div id="toasts" class="toasts" role="region" aria-label="<?= $e($t['toasts_label']) ?>"></div>
+<?php endif; ?>
 
 <?php if ($isEditor) : ?>
 <dialog id="music-help" class="panel panel--wide" aria-labelledby="music-help-title">

@@ -1,8 +1,9 @@
 /*
- * Panneau latéral : sélection de photos (cases à cocher), diaporamas enregistrés (créer, mettre à jour,
- * supprimer, charger), copie du lien de partage. La sélection est gardée dans sessionStorage, ce qui
- * permet de la construire en parcourant plusieurs dossiers ou périodes.
- * Les modifications passent par ?api=save|delete (réservé à l'éditeur, contrôlé côté serveur).
+ * Page de galerie : lien de partage, lecture, et pour l'éditeur la sélection de photos (cases à cocher, plage avec
+ * Maj), le menu ⋮ de chaque vignette (ajouter à un diaporama, supprimer le fichier), la barre d'actions groupées,
+ * la liste des diaporamas et les réglages de tailles d'images. La sélection est gardée dans sessionStorage, ce qui
+ * permet de la construire en parcourant plusieurs dossiers ou périodes. Les écritures passent par ?api=… (réservé
+ * à l'éditeur, contrôlé côté serveur).
  */
 (function () {
     'use strict';
@@ -73,7 +74,9 @@
         });
     }
 
-    if (!data.editor) { return; }
+    if (!data.editor || !window.S3D) { return; }
+    var S = window.S3D;
+    var request = S.request;
 
     // ---------------------------------------------------------------- sélection
 
@@ -83,23 +86,9 @@
         selected = Array.isArray(stored) ? stored.filter(function (p) { return typeof p === 'string'; }) : [];
     } catch (e) { selected = []; }
 
-    var pagePaths = data.photos.map(function (p) { return p.path; });
-
-    // Un diaporama chargé devient la sélection (une seule fois par visite, pour ne pas écraser les retouches).
-    try {
-        if (data.slideshow) {
-            var marker = 'show:' + data.slideshow.id;
-            if (sessionStorage.getItem(MARKER) !== marker) {
-                selected = pagePaths.slice();
-                sessionStorage.setItem(MARKER, marker);
-            }
-        } else {
-            sessionStorage.removeItem(MARKER);
-        }
-    } catch (e) { /* stockage indisponible */ }
-
     var boxes = Array.prototype.slice.call(document.querySelectorAll('.pick input[data-path]'));
-    var countEl = $('sel-count');
+    var bar = $('selbar');
+    var lastBox = -1;
 
     function persist() {
         try { sessionStorage.setItem(KEY, JSON.stringify(selected)); } catch (e) { /* ignoré */ }
@@ -108,187 +97,266 @@
     function sync() {
         var set = {};
         selected.forEach(function (p) { set[p] = true; });
-        boxes.forEach(function (box) { box.checked = !!set[box.getAttribute('data-path')]; });
-        countEl.textContent = fmt(t.selected, { n: selected.length });
+        boxes.forEach(function (box) {
+            var on = !!set[box.getAttribute('data-path')];
+            box.checked = on;
+            var li = box.closest('li');
+            if (li) { li.classList.toggle('is-selected', on); }
+        });
+        $('sel-count').textContent = fmt(t.selected, { n: selected.length });
+        bar.hidden = selected.length === 0;
+        document.body.classList.toggle('has-selbar', selected.length > 0);
     }
 
-    boxes.forEach(function (box) {
-        box.addEventListener('change', function () {
+    function setSelected(path, on) {
+        var at = selected.indexOf(path);
+        if (on && at < 0) { selected.push(path); }
+        if (!on && at >= 0) { selected.splice(at, 1); }
+    }
+
+    boxes.forEach(function (box, index) {
+        box.addEventListener('click', function (event) {
             var path = box.getAttribute('data-path');
-            var at = selected.indexOf(path);
-            if (box.checked && at < 0) { selected.push(path); }
-            if (!box.checked && at >= 0) { selected.splice(at, 1); }
+            if (event.shiftKey && lastBox >= 0 && lastBox !== index) { // plage entre la dernière case cochée et celle-ci
+                var lo = Math.min(lastBox, index);
+                var hi = Math.max(lastBox, index);
+                for (var i = lo; i <= hi; i++) { setSelected(boxes[i].getAttribute('data-path'), box.checked); }
+            } else {
+                setSelected(path, box.checked);
+            }
+            lastBox = index;
             persist();
             sync();
         });
     });
     $('sel-all').addEventListener('click', function () {
-        pagePaths.forEach(function (p) { if (selected.indexOf(p) < 0) { selected.push(p); } });
+        boxes.forEach(function (box) { setSelected(box.getAttribute('data-path'), true); });
         persist();
         sync();
     });
-    $('sel-none').addEventListener('click', function () {
+    function clearSelection() {
         selected = [];
         persist();
         sync();
-    });
+    }
+    $('sel-none').addEventListener('click', clearSelection);
+    $('bar-clear').addEventListener('click', clearSelection);
 
-    // ---------------------------------------------------------------- enregistrement
+    function chronological(paths) {
+        return paths.slice().sort(function (a, b) { return a < b ? -1 : (a > b ? 1 : 0); });
+    }
 
-    var titleEl = $('ss-title');
-    var speedEl = $('ss-speed');
-    var messageEl = $('ss-message');
+    function titleOf(path) {
+        var photo = data.photos.filter(function (p) { return p.path === path; })[0];
+        return photo ? photo.title : path;
+    }
+
+    // ---------------------------------------------------------------- diaporamas : créer, ajouter
+
     var listEl = $('ss-list');
-    var saveBtn = $('ss-save');
-    var updateBtn = $('ss-update');
-
-    var intervals = L ? L.INTERVALS : [1, 2, 3, 5, 8, 12, 20, 30];
-    var wanted = data.slideshow ? data.slideshow.interval : 5;
-    intervals.forEach(function (n) {
-        var option = document.createElement('option');
-        option.value = String(n);
-        option.textContent = fmt(speedEl.getAttribute('data-label'), { n: n });
-        if (n === wanted) { option.selected = true; }
-        speedEl.appendChild(option);
-    });
-
-    function message(text) {
-        messageEl.textContent = '';
-        window.setTimeout(function () { messageEl.textContent = text; }, 40);
-    }
-
-    function request(api, body) {
-        return fetch('?api=' + api, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Stereo3D': '1' },
-            body: JSON.stringify(body),
-            credentials: 'same-origin'
-        }).then(function (response) {
-            return response.json().then(function (json) { return { ok: response.ok, json: json }; });
-        });
-    }
-
-    function failure(result) {
-        var code = result && result.json && result.json.error;
-        message(t['error_' + code] || t.error_network);
-    }
-
-    function ordered() {
-        return selected.slice().sort(function (a, b) { return a < b ? -1 : (a > b ? 1 : 0); });
-    }
-
-    function payload(id) {
-        var from = null;
-        var to = null;
-        var excluded = [];
-        if (data.range) {
-            from = data.range.from || null;
-            to = data.range.to || null;
-            excluded = data.range.excluded;
-        } else if (data.slideshow) {
-            from = data.slideshow.from;
-            to = data.slideshow.to;
-            excluded = data.slideshow.excluded || [];
-        }
-        var body = {
-            title: titleEl.value.trim(), from: from, to: to, excluded: excluded,
-            interval: parseInt(speedEl.value, 10), photos: ordered()
-        };
-        if (id) { body.id = id; }
-        return body;
-    }
-
-    function save(id) {
-        if (titleEl.value.trim() === '') { titleEl.focus(); message(t.error_invalid); return; }
-        if (selected.length === 0) { message(t.error_empty); return; }
-        request('save', payload(id)).then(function (result) {
-            if (!result.ok) { failure(result); return; }
-            data.slideshows = result.json.slideshows;
-            renderList();
-            var title = titleEl.value.trim();
-            if (id && data.slideshow) { // le titre est modifiable : la page suit (le nom du fichier ne change pas)
-                data.slideshow.title = title;
-                var heading = document.getElementById('h-photos');
-                if (heading && heading.firstChild) { heading.firstChild.nodeValue = title + ' '; }
-                if (updateBtn) { updateBtn.textContent = fmt(updateBtn.getAttribute('data-label'), { title: title }); }
-                document.title = title + document.title.slice(document.title.indexOf(' – '));
-            }
-            message(fmt(id ? t.updated : t.saved, { title: title }));
-        }, function () { message(t.error_network); });
-    }
-
-    // Aide : musique de fond
-    var helpDialog = $('music-help');
-    $('music-help-btn').addEventListener('click', function () { helpDialog.showModal(); });
-    $('music-help-close').addEventListener('click', function () { helpDialog.close(); });
-
-    saveBtn.addEventListener('click', function () { save(null); });
-    if (updateBtn && data.slideshow) {
-        updateBtn.addEventListener('click', function () { save(data.slideshow.id); });
-    }
-
-    // ---------------------------------------------------------------- liste des diaporamas
+    var messageEl = $('ss-message');
 
     function renderList() {
         listEl.textContent = '';
         if (!data.slideshows.length) {
-            var none = document.createElement('li');
-            none.textContent = t.slideshow_none;
-            listEl.appendChild(none);
+            listEl.appendChild(S.el('li', '', t.slideshow_none));
             return;
         }
         data.slideshows.forEach(function (show) {
-            var li = document.createElement('li');
-            var link = document.createElement('a');
+            var li = S.el('li', 'slideshows__item');
+            var link = S.el('a', '', fmt(t.open_slideshow, { title: show.title, n: show.count }));
             link.href = '?show=' + encodeURIComponent(show.id);
-            link.textContent = fmt(t.open_slideshow, { title: show.title, n: show.count });
             li.appendChild(link);
-            var actions = document.createElement('span');
-            actions.className = 'slideshows__actions';
+            var actions = S.el('span', 'slideshows__actions');
             if (data.share) {
-                var copy = document.createElement('button');
+                var copy = S.el('button', 'btn', t.copy_link);
                 copy.type = 'button';
-                copy.className = 'btn';
-                copy.textContent = t.copy_link;
+                copy.setAttribute('aria-label', t.copy_link + ' : ' + show.title);
                 copy.addEventListener('click', function () { copyLink(show.id, copy, messageEl); });
                 actions.appendChild(copy);
             }
-            actions.appendChild(deleteButton(show));
+            var del = S.el('button', 'iconbtn iconbtn--danger');
+            del.type = 'button';
+            del.setAttribute('aria-label', fmt(t.sdel_aria, { title: show.title }));
+            del.appendChild(S.icon('trash'));
+            del.addEventListener('click', function () {
+                S.deleteSlideshow(show.id, show.title).then(function (list) {
+                    if (!list) { return; }
+                    data.slideshows = list;
+                    renderList();
+                    S.toast(t.deleted);
+                });
+            });
+            actions.appendChild(del);
             li.appendChild(actions);
             listEl.appendChild(li);
         });
     }
 
-    // Suppression en deux temps : un premier clic demande confirmation, sans boîte de dialogue bloquante.
-    function deleteButton(show) {
-        var button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'btn';
-        var armed = false;
-        var timer = null;
-        function label(text) {
-            button.textContent = text;
-            button.setAttribute('aria-label', text + ' : ' + show.title); // le nom accessible suit le texte affiché
-        }
-        label(t.delete);
-        button.addEventListener('click', function () {
-            if (!armed) {
-                armed = true;
-                label(t.confirm_delete);
-                timer = window.setTimeout(function () { armed = false; label(t.delete); }, 4000);
-                return;
-            }
-            window.clearTimeout(timer);
-            request('delete', { id: show.id }).then(function (result) {
-                if (!result.ok) { failure(result); return; }
-                data.slideshows = result.json.slideshows;
-                if (data.slideshow && data.slideshow.id === show.id) { location.href = location.pathname; return; }
-                renderList();
-                message(t.deleted);
-            }, function () { message(t.error_network); });
-        });
-        return button;
+    function afterChange(list, text, id) {
+        if (list) { data.slideshows = list; renderList(); }
+        S.toast(text, { actions: [{ label: t.open, onClick: function () { location.href = '?show=' + encodeURIComponent(id); } }] });
     }
+
+    function createSlideshow(paths) {
+        var field = S.el('div', 'dlg__field');
+        var label = S.el('label', '', t.create_name);
+        label.setAttribute('for', 'create-title');
+        var input = S.el('input');
+        input.type = 'text';
+        input.id = 'create-title';
+        input.maxLength = 120;
+        input.autocomplete = 'off';
+        input.value = fmt(t.create_default, { date: new Date().toLocaleDateString(document.documentElement.lang || undefined) });
+        field.appendChild(label);
+        field.appendChild(input);
+        var form = S.el('p', 'dlg__error');
+        form.setAttribute('role', 'alert');
+        return S.modal({
+            title: t.create_title, text: fmt(t.create_text, { n: paths.length }), body: (function () { var box = S.el('div'); box.appendChild(field); box.appendChild(form); return box; })(),
+            buttons: [{ label: t.cancel, value: false }, { label: t.create_confirm, value: true, kind: 'primary', icon: 'playlist-add' }],
+            onOpen: function (dialog) {
+                input.focus();
+                input.select();
+                input.addEventListener('keydown', function (event) {
+                    if (event.key === 'Enter') { event.preventDefault(); dialog.querySelector('.btn--primary').click(); }
+                });
+                dialog.addEventListener('click', function (event) { // titre vide : on reste dans la boîte
+                    if (event.target.closest && event.target.closest('.btn--primary') && input.value.trim() === '') {
+                        event.stopImmediatePropagation();
+                        form.textContent = t.error_invalid;
+                        input.focus();
+                    }
+                }, true);
+            }
+        }).then(function (ok) {
+            if (!ok) { return; }
+            var title = input.value.trim();
+            return request('create', { title: title, interval: 5, photos: chronological(paths) }).then(function (result) {
+                if (!result.ok) { S.toast(S.errorText(result)); return; }
+                clearSelection();
+                afterChange(result.json.slideshows, fmt(t.create_done, { title: title }), result.json.id);
+            }, function () { S.toast(t.error_network); });
+        });
+    }
+
+    function addToSlideshow(paths) {
+        var box = S.el('div');
+        var list = S.el('ul', 'dlg__list');
+        var dialogRef = null;
+        function choose(value) { if (dialogRef) { dialogRef.s3dResult = value; dialogRef.close(); } }
+        data.slideshows.forEach(function (show) {
+            var li = S.el('li');
+            var b = S.el('button', 'dlg__choice');
+            b.type = 'button';
+            b.appendChild(S.icon('playlist'));
+            b.appendChild(S.el('span', 'dlg__choice-name', show.title));
+            b.appendChild(S.el('span', 'count', fmt(t.photos_n, { n: show.count })));
+            b.addEventListener('click', function () { choose({ id: show.id, title: show.title }); });
+            li.appendChild(b);
+            list.appendChild(li);
+        });
+        var fresh = S.el('li');
+        var nb = S.el('button', 'dlg__choice dlg__choice--new');
+        nb.type = 'button';
+        nb.appendChild(S.icon('plus'));
+        nb.appendChild(S.el('span', 'dlg__choice-name', t.add_new));
+        nb.addEventListener('click', function () { choose('new'); });
+        fresh.appendChild(nb);
+        list.appendChild(fresh);
+        if (!data.slideshows.length) { box.appendChild(S.el('p', 'dlg__text', t.slideshow_none)); }
+        box.appendChild(list);
+        return S.modal({
+            title: paths.length === 1 ? t.add_title_one : fmt(t.add_title_n, { n: paths.length }), body: box,
+            buttons: [{ label: t.cancel, value: null }],
+            onOpen: function (dialog) { dialogRef = dialog; var first = dialog.querySelector('.dlg__choice'); if (first) { first.focus(); } }
+        }).then(function (choice) {
+            if (choice === 'new') { return createSlideshow(paths); }
+            if (!choice) { return; }
+            return request('add', { id: choice.id, paths: chronological(paths) }).then(function (result) {
+                if (!result.ok) { S.toast(S.errorText(result)); return; }
+                data.slideshows = result.json.slideshows;
+                renderList();
+                var text = result.json.added === 0
+                    ? fmt(t.add_dup, { title: choice.title })
+                    : fmt(t.add_done, { n: result.json.added, title: choice.title }) + (result.json.skipped ? ' ' + fmt(t.add_skipped, { n: result.json.skipped }) : '');
+                S.toast(text, { actions: [{ label: t.open, onClick: function () { location.href = '?show=' + encodeURIComponent(choice.id); } }] });
+            }, function () { S.toast(t.error_network); });
+        });
+    }
+
+    // ---------------------------------------------------------------- suppression de fichiers
+
+    function removeFromPage(paths) {
+        var gone = {};
+        paths.forEach(function (p) { gone[p] = true; });
+        var focusLi = null;
+        boxes = boxes.filter(function (box) {
+            if (!gone[box.getAttribute('data-path')]) { return true; }
+            var li = box.closest('li');
+            if (li) {
+                focusLi = li.nextElementSibling || li.previousElementSibling || null;
+                var ul = li.parentNode;
+                li.parentNode.removeChild(li);
+                if (ul && ul.tagName === 'UL' && !ul.children.length) { // plus aucune vignette ce jour-là : titre et liste disparaissent
+                    var prev = ul.previousElementSibling;
+                    if (prev && prev.classList.contains('day-heading')) { prev.parentNode.removeChild(prev); }
+                    ul.parentNode.removeChild(ul);
+                }
+            }
+            return false;
+        });
+        selected = selected.filter(function (p) { return !gone[p]; });
+        data.photos = data.photos.filter(function (p) { return !gone[p.path]; });
+        Array.prototype.forEach.call(document.querySelectorAll('a.thumb[data-index]'), function (a, i) { a.setAttribute('data-index', String(i)); });
+        if (window.Stereo3DViewer && window.Stereo3DViewer.update) { window.Stereo3DViewer.update({ photos: data.photos }); }
+        var count = document.querySelector('#h-photos .count');
+        if (count) { count.textContent = count.textContent.replace(/\d+/, String(data.photos.length)); }
+        persist();
+        sync();
+        var target = focusLi && focusLi.querySelector('a.thumb, button');
+        (target || $('h-photos') || document.body).focus && (target || $('h-photos') || document.body).focus();
+    }
+
+    function deleteFiles(paths) {
+        var one = paths.length === 1;
+        return S.confirm({
+            title: one ? fmt(t.del_title_one, { name: titleOf(paths[0]) }) : fmt(t.del_title_n, { n: paths.length }),
+            text: t.del_text, danger: true, icon: 'trash',
+            confirmLabel: one ? t.del_confirm_one : fmt(t.del_confirm_n, { n: paths.length })
+        }).then(function (yes) {
+            if (!yes) { return; }
+            return request('files-delete', { paths: paths }).then(function (result) {
+                if (!result.ok) { S.toast(S.errorText(result)); return; }
+                var moved = result.json.moved || [];
+                var failed = result.json.failed || [];
+                removeFromPage(moved);
+                S.toast(failed.length ? fmt(t.del_partial, { n: moved.length, f: failed.length }) : fmt(t.del_done, { n: moved.length }));
+            }, function () { S.toast(t.error_network); });
+        });
+    }
+
+    // ---------------------------------------------------------------- menu ⋮ et barre d'actions
+
+    document.addEventListener('click', function (event) {
+        var kebab = event.target.closest && event.target.closest('button.kebab');
+        if (!kebab) { return; }
+        var path = kebab.getAttribute('data-path');
+        if (kebab.getAttribute('aria-expanded') === 'true') { S.closeMenu(true); return; }
+        S.openMenu(kebab, [
+            { label: t.act_add, icon: 'playlist-add', onSelect: function () { addToSlideshow([path]); } },
+            { label: t.act_delete, icon: 'trash', danger: true, separatorBefore: true, onSelect: function () { deleteFiles([path]); } }
+        ]);
+    });
+
+    $('bar-create').addEventListener('click', function () { createSlideshow(selected.slice()); });
+    $('bar-add').addEventListener('click', function () { addToSlideshow(selected.slice()); });
+    $('bar-delete').addEventListener('click', function () { deleteFiles(selected.slice()); });
+
+    // Aide : musique de fond
+    var helpDialog = $('music-help');
+    $('music-help-btn').addEventListener('click', function () { helpDialog.showModal(); });
+    $('music-help-close').addEventListener('click', function () { helpDialog.close(); });
 
     // ---------------------------------------------------------------- tailles des images
 

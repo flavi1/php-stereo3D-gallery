@@ -18,6 +18,7 @@ use Throwable;
  *   - slideshowDir : dossier des fichiers « *.diaporama.json » (par défaut la racine de la galerie) ;
  *   - share : proposer le partage d'un diaporama par son lien (vrai par défaut ; faux en local) ;
  *   - maxRangePhotos : plafond du nombre de photos d'une période (5000 par défaut) ;
+ *   - audioMaxBytes : taille maximale d'un fichier son téléversé par l'éditeur (50 Mo par défaut) ;
  *   - libDir : dossier de la bibliothèque (dépôt git). Si présent, l'éditeur voit un bouton « Mettre à jour la
  *     galerie » qui lance « git pull --ff-only » dans ce dossier.
  */
@@ -28,6 +29,9 @@ final class App
         'stereo-layout.js' => 'application/javascript; charset=utf-8',
         'viewer.css' => 'text/css; charset=utf-8',
         'selection.js' => 'application/javascript; charset=utf-8',
+        'ui-core.js' => 'application/javascript; charset=utf-8',
+        'playlist.js' => 'application/javascript; charset=utf-8',
+        'ui.css' => 'text/css; charset=utf-8',
         'lang.js' => 'application/javascript; charset=utf-8',
         'favicon.svg' => 'image/svg+xml',
     ];
@@ -36,10 +40,32 @@ final class App
     public static function run(string $root, array $options = []): bool
     {
         $body = null;
+        $server = $_SERVER;
+        $upload = null;
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-            $body = (string) file_get_contents('php://input', false, null, 0, Slideshows::MAX_BYTES + 1);
+            if (($_GET['api'] ?? '') === 'upload') {
+                // Un fichier son : copié par morceaux dans un fichier temporaire (jamais entièrement en mémoire).
+                $max = (int) ($options['audioMaxBytes'] ?? AudioUpload::DEFAULT_MAX);
+                $upload = tempnam(sys_get_temp_dir(), 's3d-up-');
+                $in = fopen('php://input', 'rb');
+                $out = $upload === false ? false : fopen($upload, 'wb');
+                if ($in !== false && $out !== false) {
+                    stream_copy_to_stream($in, $out, $max + 1);
+                    fclose($out);
+                    $server['S3D_UPLOAD'] = $upload;
+                }
+                if ($in !== false) {
+                    fclose($in);
+                }
+                $body = '';
+            } else {
+                $body = (string) file_get_contents('php://input', false, null, 0, Slideshows::MAX_BYTES + 1);
+            }
         }
-        $response = self::respond($_GET, $_SERVER, $root, $options, $body);
+        $response = self::respond($_GET, $server, $root, $options, $body);
+        if (is_string($upload) && is_file($upload)) {
+            @unlink($upload); // si la requête n'a pas été retenue (refus), rien ne traîne
+        }
         if ($response === null) {
             return false;
         }
@@ -295,7 +321,7 @@ final class App
         $slideshow = null;
         $mode = 'dir';
         $crumbLabel = null;
-        $reopen = null;
+        $audio = null;
         $music = [];
         $from = $strings('from');
         $to = $strings('to');
@@ -317,14 +343,19 @@ final class App
             $notice = $missing > 0 ? strtr($t['slideshow_missing'], ['{n}' => (string) $missing]) : null;
             $sections[] = ['heading' => null, 'date' => null, 'photos' => $list];
             $slideshow = [
-                'id' => $id, 'title' => $saved['title'], 'interval' => $saved['interval'],
-                'from' => $saved['from'], 'to' => $saved['to'], 'excluded' => $saved['excluded'], 'count' => count($list),
+                'id' => $id, 'title' => $saved['title'], 'interval' => $saved['interval'], 'version' => $saved['version'],
+                'count' => count($list), 'paths' => $saved['photos'],
             ];
-            $music = Music::tracks($store->playlistFile($id), $gallery, $server, $options, self::cacheDir($gallery->root(), $options));
-            $crumbLabel = $saved['title'];
-            if ($saved['from'] !== null || $saved['to'] !== null) {
-                $reopen = '?' . self::rangeQuery($saved['from'] ?? '', $saved['to'] ?? '', $gallery, $saved['excluded'], $skip);
+            $cacheDirShow = self::cacheDir($gallery->root(), $options);
+            $music = Music::tracks($store->playlistFile($id), $gallery, $server, $options, $cacheDirShow);
+            if (self::isEditor($options)) {
+                $audio = [
+                    'tracks' => AudioList::describe($store->playlistFile($id), $gallery, $server, $options, $cacheDirShow),
+                    'library' => $gallery->audioFiles(),
+                    'maxBytes' => (int) ($options['audioMaxBytes'] ?? AudioUpload::DEFAULT_MAX),
+                ];
             }
+            $crumbLabel = $saved['title'];
         } elseif ($from !== '' || $to !== '') {
             $mode = 'range';
             $okFrom = $from === '' || Slideshows::validDate($from);
@@ -462,7 +493,7 @@ final class App
             'to' => $to,
             'days' => $days,
             'slideshow' => $slideshow,
-            'reopen' => $reopen,
+            'audio' => $audio,
             'music' => $music,
             'helpDir' => $isEditor ? $store->dir() : '',
             'helpId' => $slideshow['id'] ?? '',
@@ -482,7 +513,7 @@ final class App
             'data' => [
                 'photos' => $photos, 'i18n' => $js, 'modeLabels' => $modeLabels,
                 'editor' => $isEditor, 'share' => $share, 'canWrite' => $isEditor && $store->writable(),
-                'slideshow' => $slideshow, 'slideshows' => $slideshows, 'mode' => $mode, 'music' => $music,
+                'slideshow' => $slideshow, 'slideshows' => $slideshows, 'mode' => $mode, 'music' => $music, 'audio' => $audio,
                 'viewmode' => self::viewMode($get),
                 'range' => $mode === 'range' ? ['from' => $from, 'to' => $to, 'excluded' => array_values(array_map(
                     static fn (array $d): string => $d['date'],
@@ -529,32 +560,6 @@ final class App
         return $fields;
     }
 
-    /**
-     * Requête « from=…&to=…&sel=1&days[]=… » qui rouvre une période en omettant les dates exclues.
-     *
-     * @param list<string> $excluded
-     * @param list<string> $skip
-     */
-    private static function rangeQuery(string $from, string $to, Gallery $gallery, array $excluded, array $skip): string
-    {
-        $query = [];
-        if ($from !== '') {
-            $query[] = 'from=' . $from;
-        }
-        if ($to !== '') {
-            $query[] = 'to=' . $to;
-        }
-        if ($excluded !== []) {
-            $query[] = 'sel=1';
-            foreach ($gallery->days($from === '' ? '0000-01-01' : $from, $to === '' ? '9999-12-31' : $to, $skip) as $day) {
-                if (!in_array($day['date'], $excluded, true)) {
-                    $query[] = 'days%5B%5D=' . $day['date'];
-                }
-            }
-        }
-        return implode('&', $query);
-    }
-
     // ------------------------------------------------------------------ édition (POST)
 
     private static function isEditor(array $options): bool
@@ -596,11 +601,14 @@ final class App
             return self::update($server, $options);
         }
         $api = (string) ($get['api'] ?? '');
-        if (!in_array($api, ['save', 'delete', 'profiles', 'purge'], true)) {
+        if (!in_array($api, ['save', 'delete', 'profiles', 'purge', 'create', 'add', 'files-delete', 'audio-save', 'upload'], true)) {
             return self::text(404, 'Page introuvable.');
         }
         if (!self::isEditor($options)) {
             return self::json(403, ['error' => 'forbidden']);
+        }
+        if ($api === 'upload') {
+            return self::upload($gallery, $server, $options);
         }
         $type = strtolower((string) ($server['CONTENT_TYPE'] ?? $server['HTTP_CONTENT_TYPE'] ?? ''));
         if (!str_starts_with($type, 'application/json') || ($server['HTTP_X_STEREO3D'] ?? '') !== '1' || !self::sameOrigin($server)) {
@@ -614,6 +622,11 @@ final class App
             return self::imageSettings($api, $data, $gallery, $options);
         }
         $store = self::store($gallery, $options);
+        if ($api === 'files-delete') {
+            $paths = is_array($data['paths'] ?? null) ? array_values($data['paths']) : [];
+            $result = Trash::move($gallery, $paths);
+            return self::json(200, ['ok' => $result['failed'] === []] + $result);
+        }
         $id = null;
         if (isset($data['id'])) {
             if (!is_string($data['id']) || !Slideshows::validId($data['id'])) {
@@ -627,12 +640,47 @@ final class App
             }
             return self::json(200, ['ok' => true, 'slideshows' => $store->all()]);
         }
-        $result = $store->save($data, $gallery, $id);
+        if ($api === 'audio-save') {
+            if ($id === null || $store->load($id) === null) {
+                return self::json(404, ['error' => 'not_found']);
+            }
+            $result = AudioList::write($store->playlistFile($id), is_array($data['entries'] ?? null) ? array_values($data['entries']) : [], $gallery);
+            if (isset($result['error'])) {
+                return self::json($result['error'] === 'invalid' ? 400 : 500, ['error' => $result['error']]);
+            }
+            $cacheDir = self::cacheDir($gallery->root(), $options);
+            return self::json(200, ['ok' => true, 'tracks' => AudioList::describe($store->playlistFile($id), $gallery, $server, $options, $cacheDir)]);
+        }
+        if ($api === 'add') {
+            $paths = is_array($data['paths'] ?? null) ? array_values($data['paths']) : [];
+            $result = $id === null ? ['error' => 'invalid'] : $store->add($id, $paths, $gallery);
+        } elseif ($api === 'create') {
+            $id = null; // « create » ne remplace jamais un diaporama existant
+            $result = $store->save($data, $gallery, null);
+        } else {
+            $version = is_string($data['version'] ?? null) ? $data['version'] : null;
+            $result = $id === null ? $store->save($data, $gallery, null) : $store->save($data, $gallery, $id, $version);
+        }
         if (isset($result['error'])) {
-            $status = ['invalid' => 400, 'empty' => 422, 'not_found' => 404, 'not_writable' => 500][$result['error']] ?? 400;
+            $status = ['invalid' => 400, 'empty' => 422, 'not_found' => 404, 'not_writable' => 500, 'conflict' => 409][$result['error']] ?? 400;
             return self::json($status, ['error' => $result['error']]);
         }
-        return self::json(200, ['ok' => true, 'id' => $result['id'], 'slideshows' => $store->all()]);
+        return self::json(200, ['ok' => true, 'slideshows' => $store->all()] + $result);
+    }
+
+    /** Dépôt d'un fichier son (corps brut, nom dans « X-Filename »), rangé dans « audio/ ». */
+    private static function upload(Gallery $gallery, array $server, array $options): Response
+    {
+        $tmp = (string) ($server['S3D_UPLOAD'] ?? '');
+        if (($server['HTTP_X_STEREO3D'] ?? '') !== '1' || !self::sameOrigin($server) || $tmp === '' || !is_file($tmp)) {
+            return self::json(400, ['error' => 'invalid']);
+        }
+        $name = rawurldecode((string) ($server['HTTP_X_FILENAME'] ?? ''));
+        $result = AudioUpload::store($gallery, $tmp, $name, (int) ($options['audioMaxBytes'] ?? AudioUpload::DEFAULT_MAX));
+        if (isset($result['error'])) {
+            return self::json(['invalid' => 400, 'too_large' => 413, 'not_writable' => 500][$result['error']] ?? 400, ['error' => $result['error']]);
+        }
+        return self::json(200, ['ok' => true, 'path' => $result['path']]);
     }
 
     /** Enregistrement des profils de dimensions, ou vidage du cache des vignettes et des vues (éditeur seulement). */

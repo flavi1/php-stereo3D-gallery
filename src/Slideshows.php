@@ -7,12 +7,12 @@ namespace Stereo3DGallery;
 /**
  * Diaporamas enregistrés : un petit fichier JSON « <id>.diaporama.json » par diaporama, rangé dans un dossier
  * (par défaut la racine de la galerie). Le fichier ne contient que ce que le visionneur ne sait pas
- * déjà : titre, date de création, plage de dates, dates décochées, vitesse et chemins relatifs des
- * photos. Le mode d'affichage (2D, 3D, anaglyphe) et le format stéréo sont choisis à la lecture.
+ * déjà : titre, dates de création et de modification, vitesse et chemins relatifs des photos DANS L'ORDRE DE
+ * LECTURE (c'est une liste de lecture). Le mode d'affichage (2D, 3D, anaglyphe) et le format stéréo sont choisis
+ * à la lecture. La vitesse 0 signifie « automatique » : synchronisée sur la durée de la playlist audio.
  *
  *   {"format":"stereo3d-gallery-slideshow","version":1,"title":"Vacances","created":"2026-12-02T10:41:00+01:00",
- *    "from":"2026-11-01","to":"2026-11-30","excluded":["2026-11-05"],"interval":5,
- *    "photos":["2026/11/30/10_00_00.3D.HSBS.jpg"]}
+ *    "updated":"2026-12-02T10:50:00+01:00","interval":5,"photos":["2026/11/30/10_00_00.3D.HSBS.jpg"]}
  */
 final class Slideshows
 {
@@ -21,6 +21,8 @@ final class Slideshows
     /** Mêmes valeurs que INTERVALS dans assets/stereo-layout.js (secondes). */
     public const INTERVALS = [1, 2, 3, 5, 8, 12, 20, 30];
     public const DEFAULT_INTERVAL = 5;
+    /** Vitesse « automatique » : la dernière photo s'affiche à la fin du dernier morceau de la playlist audio. */
+    public const AUTO_INTERVAL = 0;
     public const MAX_PHOTOS = 20000;
     public const MAX_BYTES = 4000000;
     private const MAX_FILES = 200;
@@ -74,7 +76,7 @@ final class Slideshows
      * Valide des données non fiables (fichier ou requête) et retourne le diaporama normalisé, ou null.
      * Les chemins de photos sont nettoyés (jamais de « .. », de segment caché ni d'extension inconnue).
      *
-     * @return array{title: string, created: string, from: ?string, to: ?string, excluded: list<string>, interval: int, photos: list<string>}|null
+     * @return array{title: string, created: string, updated: string, interval: int, photos: list<string>}|null
      */
     public static function normalize(mixed $data): ?array
     {
@@ -99,43 +101,28 @@ final class Slideshows
                 return null;
             }
         }
-        $from = $data['from'] ?? null;
-        $to = $data['to'] ?? null;
-        if (($from !== null && !self::validDate($from)) || ($to !== null && !self::validDate($to))) {
-            return null;
-        }
-        $excluded = [];
-        foreach (is_array($data['excluded'] ?? null) ? $data['excluded'] : [] as $date) {
-            if (!self::validDate($date)) {
-                return null;
-            }
-            $excluded[$date] = true;
-            if (count($excluded) > 4000) {
-                return null;
-            }
-        }
         $interval = $data['interval'] ?? self::DEFAULT_INTERVAL;
-        if (!is_int($interval) || !in_array($interval, self::INTERVALS, true)) {
+        if (!is_int($interval) || ($interval !== self::AUTO_INTERVAL && !in_array($interval, self::INTERVALS, true))) {
             $interval = self::DEFAULT_INTERVAL;
         }
         $created = $data['created'] ?? null;
         if (!is_string($created) || strtotime($created) === false) {
             $created = date('c');
         }
-        $excludedList = array_map('strval', array_keys($excluded));
-        sort($excludedList);
+        $updated = $data['updated'] ?? null;
+        if (!is_string($updated) || strtotime($updated) === false) {
+            $updated = $created;
+        }
         return [
             'title' => $title,
             'created' => $created,
-            'from' => $from,
-            'to' => $to,
-            'excluded' => $excludedList,
+            'updated' => $updated,
             'interval' => $interval,
             'photos' => array_map('strval', array_keys($photos)),
         ];
     }
 
-    /** @return array{title: string, created: string, from: ?string, to: ?string, excluded: list<string>, interval: int, photos: list<string>}|null */
+    /** @return array{title: string, created: string, updated: string, interval: int, photos: list<string>, version: string}|null */
     public function load(string $id): ?array
     {
         if (!self::validId($id)) {
@@ -150,13 +137,14 @@ final class Slideshows
         if (!is_array($json) || ($json['format'] ?? null) !== self::FORMAT || ($json['version'] ?? null) !== 1) {
             return null;
         }
-        return self::normalize($json);
+        $show = self::normalize($json);
+        return $show === null ? null : $show + ['version' => substr(sha1($raw), 0, 12)];
     }
 
     /**
      * Les diaporamas présents, du plus récent au plus ancien.
      *
-     * @return list<array{id: string, title: string, created: string, count: int, interval: int, from: ?string, to: ?string}>
+     * @return list<array{id: string, title: string, created: string, count: int, interval: int}>
      */
     public function all(): array
     {
@@ -172,7 +160,7 @@ final class Slideshows
             }
             $found[] = [
                 'id' => $id, 'title' => $show['title'], 'created' => $show['created'], 'count' => count($show['photos']),
-                'interval' => $show['interval'], 'from' => $show['from'], 'to' => $show['to'],
+                'interval' => $show['interval'],
             ];
             if (count($found) >= self::MAX_FILES) {
                 break;
@@ -184,12 +172,13 @@ final class Slideshows
 
     /**
      * Enregistre un diaporama. Sans $id, un nouveau fichier est créé (le nom vient du titre, rendu unique) ;
-     * avec $id, le fichier existant est mis à jour en conservant sa date de création.
+     * avec $id, le fichier existant est remplacé en conservant sa date de création. Si $version est donné, il doit
+     * être celui du fichier actuel (sinon « conflict » : quelqu'un d'autre l'a modifié entre-temps).
      *
-     * @param array<string, mixed> $input titre, from, to, excluded, interval, photos
-     * @return array{id: string}|array{error: string}
+     * @param array<string, mixed> $input titre, interval, photos
+     * @return array{id: string, version: string}|array{error: string}
      */
-    public function save(array $input, Gallery $gallery, ?string $id = null): array
+    public function save(array $input, Gallery $gallery, ?string $id = null, ?string $version = null): array
     {
         $show = self::normalize($input);
         if ($show === null) {
@@ -201,21 +190,25 @@ final class Slideshows
                 $kept[] = $path;
             }
         }
-        if ($kept === []) {
-            return ['error' => 'empty'];
+        if ($kept === [] && $id === null) {
+            return ['error' => 'empty']; // on ne crée pas de diaporama vide ; on peut en vider un existant
         }
         $show['photos'] = $kept;
         if (!$this->writable()) {
             return ['error' => 'not_writable'];
         }
+        $show['updated'] = date('c');
         if ($id !== null) {
             $previous = $this->load($id);
             if ($previous === null) {
                 return ['error' => 'not_found'];
             }
+            if ($version !== null && $version !== $previous['version']) {
+                return ['error' => 'conflict'];
+            }
             $show['created'] = $previous['created'];
         } else {
-            $show['created'] = date('c');
+            $show['created'] = $show['updated'];
             $base = self::slug($show['title']);
             $id = $base;
             for ($n = 2; is_file($this->path($id)) && $n < 1000; $n++) {
@@ -237,7 +230,43 @@ final class Slideshows
             @unlink($tmp);
             return ['error' => 'not_writable'];
         }
-        return ['id' => $id];
+        return ['id' => $id, 'version' => substr(sha1($json . "\n"), 0, 12)];
+    }
+
+    /**
+     * Ajoute des photos à la fin d'un diaporama (celles qui y sont déjà sont ignorées). Le serveur fusionne lui-même :
+     * deux ajouts simultanés ne s'écrasent pas.
+     *
+     * @param list<string> $paths
+     * @return array{id: string, version: string, added: int, skipped: int}|array{error: string}
+     */
+    public function add(string $id, array $paths, Gallery $gallery): array
+    {
+        $show = $this->load($id);
+        if ($show === null) {
+            return ['error' => 'not_found'];
+        }
+        $have = array_flip($show['photos']);
+        $added = 0;
+        $skipped = 0;
+        foreach ($paths as $path) {
+            $clean = is_string($path) ? Gallery::cleanRelative($path) : null;
+            if ($clean === null || $clean === '' || $gallery->file($clean) === null) {
+                return ['error' => 'invalid'];
+            }
+            if (isset($have[$clean])) {
+                $skipped++;
+                continue;
+            }
+            $have[$clean] = true;
+            $show['photos'][] = $clean;
+            $added++;
+        }
+        if (count($show['photos']) > self::MAX_PHOTOS) {
+            return ['error' => 'invalid'];
+        }
+        $result = $this->save($show, $gallery, $id);
+        return isset($result['error']) ? $result : $result + ['added' => $added, 'skipped' => $skipped];
     }
 
     /** Fichier « <id>.m3u » du fond sonore, à côté du diaporama (même identifiant). */

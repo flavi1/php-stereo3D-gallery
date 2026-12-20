@@ -125,7 +125,7 @@ final class Music
 
     // ------------------------------------------------------------------ interne
 
-    private static function resolve(string $line, string $dir, Gallery $gallery, array $server, array $options, string $cacheDir): ?string
+    public static function resolve(string $line, string $dir, Gallery $gallery, array $server, array $options, string $cacheDir): ?string
     {
         $local = !empty($options['localMusic']);
         $base = App::basePathOf($server);

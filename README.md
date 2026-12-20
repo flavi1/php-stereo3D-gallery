@@ -80,19 +80,20 @@ La photo entière est dessinée une fois, un seul filtre SVG décale la vue droi
 ## Périodes, sélection et diaporamas
 
 - **Dossier ou période.** `?dir=2026/11/30` affiche un dossier ; `?from=2026-11-01&to=2026-11-30` affiche toutes les photos de l'arborescence `AAAA/MM/JJ/` (celle de dcim-import) entre deux dates incluses, groupées par jour. Une seule borne suffit (« depuis », « jusqu'à »). Le panneau latéral permet de saisir la période puis de décocher des dates ; la page se recharge avec ces dates exclues. Plafond : 5000 photos (option `maxRangePhotos`).
-- **Sélection.** Chaque vignette porte une case à cocher (éditeur seulement) ; « Tout sélectionner » / « Tout désélectionner » agissent sur la page. La sélection est gardée par le navigateur (`sessionStorage`) : on peut la construire en changeant de dossier ou de période.
-- **Enregistrer.** Titre, vitesse, puis « Enregistrer » crée `<titre>.diaporama.json` ; « Mettre à jour » réécrit le diaporama chargé. Le fichier est écrit à côté de `index.php` (ou à la racine visée par l'utilitaire en ligne de commande), ou dans `slideshowDir`. Format :
+- **Sélection et actions groupées.** Chaque vignette porte une case à cocher et un menu « ⋮ » (éditeur seulement). Maj + clic sélectionne une plage. Dès qu'une photo est cochée, une barre d'actions apparaît : *Créer un diaporama*, *Ajouter à…* (un diaporama existant, ou un nouveau), *Supprimer*, *Tout désélectionner*. La sélection est gardée par le navigateur (`sessionStorage`) : on peut la construire en changeant de dossier ou de période. Le menu « ⋮ » d'une vignette propose *Ajouter à un diaporama…* et *Supprimer le fichier…*.
+- **Suppression de fichiers.** Toujours après confirmation. Les fichiers ne sont pas effacés : ils sont déplacés dans `.trash/` à la racine de la galerie, avec leur chemin relatif (`.trash/2026/12/05/10_00_00.jpg`, suffixe « (2) » en cas de doublon). Les dossiers cachés sont ignorés par la galerie ; on récupère un fichier par FTP. Il n'y a pas de suppression définitive depuis l'interface. Les diaporamas qui contenaient un fichier supprimé l'ignorent.
+- **Un diaporama est une liste de lecture.** `<titre>.diaporama.json` à côté de `index.php` (ou dans `slideshowDir`) ; `?show=<identifiant>` ouvre l'éditeur de liste (visiteurs : la grille). Pour chaque ligne : poignée de glisser-déposer (souris et tactile), boutons *Monter* / *Descendre*, bouton *Retirer* (sans icône de corbeille et sans rouge, pour ne pas le confondre avec la suppression du fichier ; un message permet d'annuler). Au clavier, Alt + ↑ / ↓ sur la poignée. Les lecteurs d'écran entendent « <nom> monté / descendu ». Les changements sont enregistrés automatiquement ; si le fichier a été modifié ailleurs entre-temps, l'enregistrement s'arrête et la page demande de se recharger. Format :
 
   ```json
   {"format": "stereo3d-gallery-slideshow", "version": 1, "title": "Vacances", "created": "2026-12-02T10:41:00+01:00",
-   "from": "2026-11-01", "to": "2026-11-30", "excluded": ["2026-11-05"], "interval": 5,
+   "updated": "2026-12-03T09:12:00+01:00", "interval": 5,
    "photos": ["2026/11/30/10_00_00.3D.HSBS.jpg"]}
   ```
 
-  Ni mode d'affichage ni format stéréo : la personne qui lit choisit 2D, 3D ou anaglyphe, et le format de chaque photo est détecté à partir de son nom. Les chemins sont relatifs, sans `..` ni segment caché ; les photos disparues sont ignorées à la lecture.
-- **Charger.** `?show=<identifiant>` ouvre le diaporama ; pour l'éditeur, il devient la sélection (on peut le retoucher puis le mettre à jour). « Lancer le diaporama » démarre la lecture à la vitesse enregistrée. « Rouvrir la période » retrouve la période et les dates décochées.
+  Ni mode d'affichage ni format stéréo : la personne qui lit choisit 2D, 3D ou anaglyphe, et le format de chaque photo est détecté à partir de son nom. Les chemins sont relatifs, sans `..` ni segment caché ; les photos disparues sont ignorées à la lecture. Les anciens fichiers avec `from`, `to` et `excluded` se lisent toujours (ces clés sont ignorées).
+- **Vitesse.** De 1 à 30 s par photo, ou **Automatique** (`"interval": 0`) : la durée totale de la liste audio est répartie sur les photos, de sorte que la dernière photo s'affiche à la fin du dernier morceau. La durée est mesurée par le navigateur ; sans audio, 5 s. Les vidéos du diaporama ne sont pas comptées dans ce calcul.
 - **Fond sonore.**
-  - *Diaporama enregistré* : si un fichier `<titre>.m3u` (même identifiant que le diaporama) se trouve à côté de `<titre>.diaporama.json`, ses morceaux sont lus en boucle pendant le diaporama.
+  - *Diaporama enregistré* : si un fichier `<titre>.m3u` (même identifiant que le diaporama) se trouve à côté de `<titre>.diaporama.json`, ses morceaux sont lus en boucle pendant le diaporama. L'éditeur le modifie dans l'onglet **Audio** de la liste de lecture (même ergonomie que les photos) : ajout d'un son déjà présent dans la galerie, ou **téléversement** (`mp3`, `ogg`, `opus`, `flac`, `wav`, `m4a`, `aac`, rangé dans `audio/` sans jamais écraser un fichier ; taille maximale 50 Mo, option `audioMaxBytes`, à accorder avec `upload_max_filesize` et `post_max_size` de PHP). Les adresses déjà présentes dans le `.m3u` sont conservées.
   - *Vues non enregistrées* (dossier, période) : la première `.playlist.m3u` trouvée dans `RACINE/AAAA/MM/JJ/`, sinon `RACINE/AAAA/MM/`, sinon `RACINE/AAAA/`, sinon `RACINE/`.
   - Un bouton « Couper la musique / Activer la musique » (mémorisé par le navigateur) la commande. **Quand une playlist existe, les vidéos sont muettes** et la musique continue pendant leur lecture.
   - En mode éditeur, le bouton « Aide : musique de fond » explique où créer le fichier.
@@ -131,7 +132,7 @@ Avec l'option `'libDir' => $lib` dans `index.php` (déjà présente dans `dist/i
 | Parcourir dossiers et périodes, lire, télécharger | oui | oui |
 | Ouvrir un diaporama par son lien, copier son lien | oui | oui |
 | Voir la liste des diaporamas | non (on y accède par le lien) | oui |
-| Créer, modifier, supprimer | non (403) | oui |
+| Créer, modifier, réordonner, supprimer (diaporamas et fichiers), téléverser un son | non (403) | oui |
 
 Le rôle est décidé dans `index.php`, par l'option `editor` : un objet `Editor` (connexion par mot de passe, session PHP : `php -r 'echo password_hash("…", PASSWORD_DEFAULT);'`, puis variable `STEREO3D_EDITOR_HASH` ou `$editorHash`), ou, pour un CMS (Grav, WordPress…), une fonction qui répond « l'utilisateur est connecté et autorisé » : `'editor' => fn () => utilisateur_est_admin()`. Sans option, tout le monde est visiteur.
 
@@ -165,3 +166,7 @@ Pas de MPO/.jps, vignettes d'images en GD uniquement (pas d'Imagick), vignettes 
 ## Licence
 
 MIT.
+
+## Icônes
+
+L'interface de l'éditeur utilise des icônes de [Tabler Icons](https://tabler.io/icons) (licence MIT), intégrées sous forme de sprite SVG dans la page. Le style de l'éditeur est dans `assets/ui.css` (séparé de `assets/viewer.css`) ; ses scripts sont `assets/ui-core.js` (boîtes de dialogue, menus, messages), `assets/selection.js` et `assets/playlist.js`, chargés uniquement pour l'éditeur.
