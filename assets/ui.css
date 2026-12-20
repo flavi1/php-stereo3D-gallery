@@ -236,3 +236,6 @@ body.has-selbar .toasts { bottom: 5.5rem; }
 
 dialog.panel--settings { width: min(34rem, 96vw); max-height: 92vh; overflow: auto; }
 .toasts { z-index: 130; } /* au-dessus de la visionneuse */
+
+.pl__field--check { align-self: end; }
+.dlg__field .panel__check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }

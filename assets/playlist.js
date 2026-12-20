@@ -20,6 +20,7 @@
     var tracks = audio.tracks.slice();
     var durations = {};                                     // url -> secondes (mesurées par le navigateur)
     var interval = show.interval;
+    var loop = show.loop !== false;
     var version = show.version;
 
     root.hidden = false;
@@ -91,7 +92,7 @@
         if (dirty.show) {
             dirty.show = false;
             saving = true;
-            S.request('save', { id: show.id, version: version, title: $('pl-title').value.trim() || show.title, interval: interval, photos: photos.map(function (p) { return p.path; }) })
+            S.request('save', { id: show.id, version: version, title: $('pl-title').value.trim() || show.title, interval: interval, loop: loop, photos: photos.map(function (p) { return p.path; }) })
                 .then(function (result) {
                     if (!result.ok) { dirty.show = true; failed(result, flush); return; }
                     version = result.json.version;
@@ -136,7 +137,7 @@
         data.photos = photos.slice();
         if (window.Stereo3DViewer && window.Stereo3DViewer.update) {
             window.Stereo3DViewer.update({
-                photos: photos, tracks: tracks.map(function (tr) { return tr.url; }).filter(Boolean), interval: interval
+                photos: photos, tracks: tracks.map(function (tr) { return tr.url; }).filter(Boolean), interval: interval, loop: loop
             });
         }
     }
@@ -153,6 +154,13 @@
         o.value = String(n);
         o.textContent = fmt(speed.getAttribute('data-label'), { n: n });
         speed.appendChild(o);
+    });
+    var loopBox = $('pl-loop');
+    loopBox.checked = loop;
+    loopBox.addEventListener('change', function () {
+        loop = loopBox.checked;
+        schedule('show');
+        if (window.Stereo3DViewer) { window.Stereo3DViewer.update({ loop: loop }); }
     });
     speed.value = String(interval);
     speed.addEventListener('change', function () {
@@ -226,6 +234,15 @@
                 remove.setAttribute('aria-label', fmt(t.pl_remove_aria, { name: name }));
                 remove.appendChild(S.icon('playlist-x'));
                 remove.appendChild(S.el('span', 'pl__remove-text', t.pl_remove));
+                if (list.playFrom) {
+                    var play = S.el('button', 'iconbtn');
+                    play.type = 'button';
+                    play.setAttribute('aria-label', fmt(t.pl_play_from, { name: name }));
+                    play.title = t.pl_play_from_short;
+                    play.appendChild(S.icon('play'));
+                    play.addEventListener('click', function () { list.playFrom(i); });
+                    actions.appendChild(play);
+                }
                 actions.appendChild(up);
                 actions.appendChild(down);
                 actions.appendChild(remove);
@@ -380,6 +397,7 @@
         items: function () { return photos; },
         set: function (items) { photos = items; schedule('show'); summary(); },
         build: photoNodes,
+        playFrom: function (i) { if (window.Stereo3DViewer) { window.Stereo3DViewer.open(i, true); } },
         emptyFocus: $('pl-title'),
         name: function (p) { return p.title; }
     });

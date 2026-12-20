@@ -343,7 +343,7 @@ final class App
             $notice = $missing > 0 ? strtr($t['slideshow_missing'], ['{n}' => (string) $missing]) : null;
             $sections[] = ['heading' => null, 'date' => null, 'photos' => $list];
             $slideshow = [
-                'id' => $id, 'title' => $saved['title'], 'interval' => $saved['interval'], 'version' => $saved['version'],
+                'id' => $id, 'title' => $saved['title'], 'interval' => $saved['interval'], 'loop' => $saved['loop'], 'version' => $saved['version'],
                 'count' => count($list), 'paths' => $saved['photos'],
             ];
             $cacheDirShow = self::cacheDir($gallery->root(), $options);

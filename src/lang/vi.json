@@ -298,5 +298,12 @@
  "js.dup": "Nhân bản",
  "js.dup_aria": "Nhân bản trình chiếu {title}",
  "js.dup_title": "{title} (bản sao)",
- "js.dup_done": "Đã tạo trình chiếu “{title}”."
+ "js.dup_done": "Đã tạo trình chiếu “{title}”.",
+ "loop": "Phát lặp lại",
+ "js.loop": "Phát lặp lại",
+ "js.loop_on": "Đã bật phát lặp lại",
+ "js.loop_off": "Đã tắt phát lặp lại: trình chiếu dừng ở cuối.",
+ "js.slideshow_end": "Hết trình chiếu.",
+ "js.pl_play_from": "Phát từ {name}",
+ "js.pl_play_from_short": "Phát từ đây"
 }

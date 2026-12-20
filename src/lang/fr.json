@@ -298,5 +298,12 @@
  "js.dup": "Dupliquer",
  "js.dup_aria": "Dupliquer le diaporama {title}",
  "js.dup_title": "{title} (copie)",
- "js.dup_done": "Diaporama « {title} » créé."
+ "js.dup_done": "Diaporama « {title} » créé.",
+ "loop": "Lecture en boucle",
+ "js.loop": "Lecture en boucle",
+ "js.loop_on": "Lecture en boucle activée",
+ "js.loop_off": "Lecture en boucle désactivée : le diaporama s’arrête à la fin.",
+ "js.slideshow_end": "Fin du diaporama.",
+ "js.pl_play_from": "Lire à partir de {name}",
+ "js.pl_play_from_short": "Lire à partir d’ici"
 }

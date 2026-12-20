@@ -298,5 +298,12 @@
  "js.dup": "Duplicate",
  "js.dup_aria": "Duplicate slideshow {title}",
  "js.dup_title": "{title} (copy)",
- "js.dup_done": "Slideshow “{title}” created."
+ "js.dup_done": "Slideshow “{title}” created.",
+ "loop": "Loop playback",
+ "js.loop": "Loop playback",
+ "js.loop_on": "Loop playback on",
+ "js.loop_off": "Loop playback off: the slideshow stops at the end.",
+ "js.slideshow_end": "End of the slideshow.",
+ "js.pl_play_from": "Play from {name}",
+ "js.pl_play_from_short": "Play from here"
 }

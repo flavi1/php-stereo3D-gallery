@@ -43,7 +43,7 @@
         faster: $('viewer-faster'), interval: $('viewer-interval'),
         vplay: $('viewer-vplay'), vplayIcon: $('viewer-vplay-icon'), seek: $('viewer-seek'), vtime: $('viewer-time'),
         bigplay: $('viewer-bigplay'), live: $('viewer-live'), status: $('viewer-status'),
-        settings: $('settings'), mode: $('settings-mode'), swap: $('settings-swap'), rendererBox: $('settings-renderer-box'), renderer: $('settings-renderer'), convergeBox: $('settings-converge-box'), converge: $('settings-converge'),
+        settings: $('settings'), mode: $('settings-mode'), swap: $('settings-swap'), loop: $('settings-loop'), rendererBox: $('settings-renderer-box'), renderer: $('settings-renderer'), convergeBox: $('settings-converge-box'), converge: $('settings-converge'),
         convergeValue: $('settings-converge-value'), convergeReset: $('settings-converge-reset'),
         profileBox: $('settings-profile-box'), profile: $('settings-profile'),
         calibrateBtn: $('settings-calibrate'), deleteBtn: $('settings-delete'),
@@ -310,7 +310,7 @@
         video.addEventListener('error', function () { // vidéo illisible : le diaporama passe à la suite
             if (video === videoState.master && state.playing) {
                 window.clearTimeout(playTimer);
-                playTimer = window.setTimeout(function () { go(1); }, 1500);
+                playTimer = window.setTimeout(advance, 1500);
             }
         });
         fo.appendChild(video);
@@ -548,7 +548,7 @@
                     videoState.playing = false; stopSync(); updateVideoUI(); syncMusic();
                     if (state.playing) { // diaporama : on n'attend pas indéfiniment une vidéo qui ne démarre pas
                         window.clearTimeout(playTimer);
-                        playTimer = window.setTimeout(function () { go(1); }, intervalSeconds() * 1000);
+                        playTimer = window.setTimeout(advance, intervalSeconds() * 1000);
                     }
                 }
             });
@@ -604,7 +604,7 @@
 
     function onVideoEnded() {
         pauseVideo();
-        if (state.playing) { window.clearTimeout(playTimer); go(1); } // diaporama : la fin de la vidéo fait avancer
+        if (state.playing) { window.clearTimeout(playTimer); advance(); } // diaporama : la fin de la vidéo fait avancer
     }
 
     function seekVideo(fraction) {
@@ -924,6 +924,16 @@
     }
 
     // ---------------------------------------------------------------- diaporama
+
+    // Avance automatique du diaporama. Sans lecture en boucle, il s'arrête sur la dernière photo.
+    function advance() {
+        if (!state.loop && state.index >= photos.length - 1) {
+            setPlaying(false, false);
+            say(el.status, t.slideshow_end);
+            return;
+        }
+        go(1);
+    }
 
     function schedule() {
         window.clearTimeout(playTimer);
@@ -1343,6 +1353,7 @@
         if (state.playing) { setPlaying(false, false); } // pas de changement de photo derrière la boîte
         el.mode.value = state.mode;
         el.swap.checked = state.swap;
+        el.loop.checked = state.loop;
         syncProfileBox();
         el.settingsMessage.textContent = '';
         el.settings.showModal();
@@ -1553,6 +1564,8 @@
         started = true;
         loadPrefs();
         if (data.viewmode && modeLabels[data.viewmode]) { state.mode = data.viewmode; state.modeFromUrl = true; } // « ?viewmode=… » : pour cette page, sans toucher aux préférences enregistrées
+        state.loop = !(data.slideshow && data.slideshow.loop === false);
+        el.loop.checked = state.loop;
         if (data.slideshow && data.slideshow.interval === 0 && data.music && data.music.length) {
             auto.on = true; // durée de l'audio / nombre de photos, mesurée par le navigateur (voir computeAuto)
         } else if (data.slideshow && data.slideshow.interval) { // la vitesse enregistrée avec le diaporama, sans toucher aux préférences
@@ -1589,6 +1602,10 @@
         // réglages
         buildDownloadFormats();
         el.mode.addEventListener('change', function () { setMode(el.mode.value, true); });
+        el.loop.addEventListener('change', function () {
+            state.loop = el.loop.checked; // pour cette lecture ; la valeur enregistrée se règle dans l'éditeur du diaporama
+            say(el.settingsStatus, state.loop ? t.loop_on : t.loop_off);
+        });
         el.swap.addEventListener('change', function () {
             state.swap = el.swap.checked;
             render();
@@ -1687,6 +1704,7 @@
                     trackIndex = 0;
                     if (audio) { audio.pause(); audio.removeAttribute('src'); }
                 }
+                if (typeof next.loop === 'boolean') { state.loop = next.loop; el.loop.checked = next.loop; }
                 if (typeof next.interval === 'number') {
                     auto.on = next.interval === 0 && tracks.length > 0;
                     var idx = L.INTERVALS.indexOf(next.interval);

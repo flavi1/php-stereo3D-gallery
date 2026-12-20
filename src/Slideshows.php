@@ -105,6 +105,7 @@ final class Slideshows
         if (!is_int($interval) || ($interval !== self::AUTO_INTERVAL && !in_array($interval, self::INTERVALS, true))) {
             $interval = self::DEFAULT_INTERVAL;
         }
+        $loop = ($data['loop'] ?? true) !== false; // lecture en boucle (par défaut) ou arrêt à la fin
         $created = $data['created'] ?? null;
         if (!is_string($created) || strtotime($created) === false) {
             $created = date('c');
@@ -118,6 +119,7 @@ final class Slideshows
             'created' => $created,
             'updated' => $updated,
             'interval' => $interval,
+            'loop' => $loop,
             'photos' => array_map('strval', array_keys($photos)),
         ];
     }
@@ -277,7 +279,7 @@ final class Slideshows
         if ($source === null) {
             return ['error' => 'not_found'];
         }
-        $result = $this->save(['title' => $title !== '' ? $title : (string) $source['title'], 'interval' => $source['interval'], 'photos' => $source['photos']], $gallery, null);
+        $result = $this->save(['title' => $title !== '' ? $title : (string) $source['title'], 'interval' => $source['interval'], 'loop' => $source['loop'], 'photos' => $source['photos']], $gallery, null);
         if (isset($result['error'])) {
             return $result;
         }

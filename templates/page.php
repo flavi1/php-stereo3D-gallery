@@ -131,6 +131,7 @@ foreach ($modes as $displayMode) {
                         <input type="text" id="pl-title" maxlength="120" autocomplete="off" value="<?= $e($slideshow['title']) ?>"></div>
                     <div class="pl__field"><label for="pl-speed"><?= $e($t['speed']) ?></label>
                         <select id="pl-speed" data-label="<?= $e($t['speed_option']) ?>"></select></div>
+                    <div class="pl__field pl__field--check"><label class="panel__check"><input type="checkbox" id="pl-loop"> <?= $e($t['loop']) ?></label></div>
                     <p id="pl-summary" class="pl__summary"></p>
                     <p id="pl-save-state" class="pl__state" role="status"></p>
                 </div>
@@ -359,6 +360,7 @@ foreach ($modes as $displayMode) {
             </select>
         </div>
         <label class="panel__check"><input type="checkbox" id="settings-swap"> <?= $e($t['swap']) ?></label>
+        <label class="panel__check"><input type="checkbox" id="settings-loop"> <?= $e($t['loop']) ?></label>
 
         <div id="settings-renderer-box" class="panel__box" hidden>
             <div class="panel__row">

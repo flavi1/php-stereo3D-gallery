@@ -224,6 +224,13 @@
         input.value = fmt(t.create_default, { date: new Date().toLocaleDateString(document.documentElement.lang || undefined) });
         field.appendChild(label);
         field.appendChild(input);
+        var loopField = S.el('label', 'panel__check');
+        var loopInput = S.el('input');
+        loopInput.type = 'checkbox';
+        loopInput.checked = true;
+        loopField.appendChild(loopInput);
+        loopField.appendChild(document.createTextNode(' ' + t.loop));
+        field.appendChild(loopField);
         var form = S.el('p', 'dlg__error');
         form.setAttribute('role', 'alert');
         return S.modal({
@@ -246,7 +253,7 @@
         }).then(function (ok) {
             if (!ok) { return; }
             var title = input.value.trim();
-            return request('create', { title: title, interval: 5, photos: chronological(paths) }).then(function (result) {
+            return request('create', { title: title, interval: 5, loop: loopInput.checked, photos: chronological(paths) }).then(function (result) {
                 if (!result.ok) { S.toast(S.errorText(result)); return; }
                 clearSelection();
                 afterChange(result.json.slideshows, fmt(t.create_done, { title: title }), result.json.id);
