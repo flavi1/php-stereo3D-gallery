@@ -165,9 +165,13 @@
         var n = photos.length;
         var total = audioTotal();
         var text;
+        var movies = 0;
+        var stills = 0;
+        photos.forEach(function (p) { if (p.kind === 'video') { movies += p.duration || 0; } else { stills++; } });
+        var each = stills > 0 ? Math.min(600, Math.max(1, Math.round((total - movies) / stills * 10) / 10)) : 0;
         if (interval === 0) {
             text = tracks.length === 0 ? t.pl_auto_needs_audio
-                : (total > 0 && n > 0 ? fmt(t.pl_auto_summary, { n: n, d: clock(total), s: (Math.round(total / n * 10) / 10).toString() }) : fmt(t.pl_count, { n: n }));
+                : (total > 0 && n > 0 && stills > 0 ? fmt(t.pl_auto_summary, { n: n, d: clock(total), s: each.toString() }) : fmt(t.pl_count, { n: n }));
         } else {
             text = fmt(t.pl_summary, { n: n, d: clock(n * interval), s: interval });
         }

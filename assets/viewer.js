@@ -172,7 +172,11 @@
         if (!auto.on || !tracks.length || !photos.length) { auto.seconds = 0; return Promise.resolve(); }
         return Promise.all(tracks.map(measureTrack)).then(function (durations) {
             var total = durations.reduce(function (sum, d) { return sum + (isFinite(d) ? d : 0); }, 0);
-            auto.seconds = total > 0 ? Math.min(600, Math.max(1, Math.round(total / photos.length * 10) / 10)) : 0;
+            // Les vidéos sont lues jusqu'au bout : leur durée est retirée de l'audio, le reste est réparti sur les photos fixes.
+            var movies = 0;
+            var stills = 0;
+            photos.forEach(function (p) { if (p.kind === 'video') { movies += p.duration || 0; } else { stills++; } });
+            auto.seconds = total > 0 && stills > 0 ? Math.min(600, Math.max(1, Math.round((total - movies) / stills * 10) / 10)) : 0;
             updateInterval();
             if (state.playing) { schedule(); }
         });
