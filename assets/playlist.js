@@ -417,7 +417,7 @@
             }
             function frame() {
                 moving.forEach(function (r) { r.style.setProperty('--drag-y', (lastY - startY) + 'px'); });
-                var edge = 70;
+                var edge = 70 + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--stack-h')) || 0); // sous les barres collées
                 if (lastY < edge) { window.scrollBy(0, -14); } else if (lastY > window.innerHeight - edge) { window.scrollBy(0, 14); }
                 mark();
                 raf = window.requestAnimationFrame(frame);

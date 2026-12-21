@@ -215,7 +215,20 @@ body.has-selbar .toasts { bottom: 5.5rem; }
 .pl__tools select { flex: 1 1 14rem; }
 .pl__upload { position: relative; }
 .pl__upload:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
-.pl__danger { margin: 2rem 0 0; }
+/* Barre de lecture + réglages, collée sous l'en-tête pendant le défilement de la liste. */
+.pl__sticky, .pl__bar--sticky {
+    position: -webkit-sticky; position: sticky; top: var(--header-h, 3.5rem); z-index: 25;
+    background: Canvas; padding-top: .5rem; margin-bottom: .75rem; border-bottom: 1px solid var(--ui-border);
+}
+.pl__bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .75rem; }
+.pl__bar .pl__bar-delete { margin-left: auto; }
+.pl__bar--sticky { padding-bottom: .5rem; margin-bottom: .75rem; }
+.pl__sticky .pl__head { margin-bottom: .5rem; }
+/* Petits écrans : seule la barre de boutons reste collée (les réglages prendraient la moitié de l'écran). */
+@media (max-width: 40rem), (max-height: 34rem) {
+    .pl__sticky { position: static; padding-top: 0; border-bottom: 0; }
+    .pl__sticky .pl__bar { position: -webkit-sticky; position: sticky; top: var(--header-h, 3.5rem); z-index: 25; background: Canvas; padding: .5rem 0; margin: 0 0 .5rem; border-bottom: 1px solid var(--ui-border); }
+}
 @media (max-width: 40rem) {
     .pl__row { grid-template-columns: 2.25rem auto minmax(0, 1fr); grid-template-areas: "grip thumb text" ". actions actions"; }
     .pl__row .pl__grip { grid-area: grip; } .pl__row .pl__num { display: none; }
@@ -246,3 +259,6 @@ dialog.panel--settings { width: min(34rem, 96vw); max-height: 92vh; overflow: au
 
 .datenav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin: 0 0 1rem; }
 .datenav__next { margin-left: auto; }
+
+.iconbtn--bordered { border: 1px solid var(--ui-border-strong); }
+@media (forced-colors: active) { .iconbtn--bordered { border-color: CanvasText; } }

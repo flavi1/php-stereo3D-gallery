@@ -28,6 +28,7 @@ final class App
         'viewer.js' => 'application/javascript; charset=utf-8',
         'stereo-layout.js' => 'application/javascript; charset=utf-8',
         'viewer.css' => 'text/css; charset=utf-8',
+        'chrome.js' => 'application/javascript; charset=utf-8',
         'filters.js' => 'application/javascript; charset=utf-8',
         'selection.js' => 'application/javascript; charset=utf-8',
         'ui-core.js' => 'application/javascript; charset=utf-8',

@@ -790,6 +790,7 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     page.locator("a.thumb").nth(2).focus(); page.keyboard.press("Shift+Space")
     c.check(page.locator(".pick input:checked").count() == 3, "Maj + Espace : plage de vignettes")
     page.click("#bar-clear")
+    if os.environ.get("E2E_SHOTS"): page.screenshot(path=os.environ["E2E_SHOTS"] + "/page-editeur.png")
     # filtres : Photos / Vidéos, 2D / 3D
     c.check(page.is_visible("#filters-box"), "panneau latéral : filtres affichés")
     n_all = page.locator("li:has(a.thumb)").count()
@@ -923,6 +924,26 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     c.check(n0 == len(after["photos"]) and page.input_value("#pl-title") == "Mon test", "?show= : liste éditable, titre repris")
     c.check(page.locator("#grid-fallback").is_hidden(), "la grille est remplacée par la liste")
     order0 = [li.get_attribute("data-path") for li in page.locator("#pl-photos li").all()]
+    # en-tête et barre de lecture collés, bouton « haut de page », suppression au niveau de la lecture
+    vp0 = page.viewport_size
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.evaluate("() => { document.getElementById('playlist').style.minHeight = '3000px'; }")
+    page.evaluate("() => window.scrollTo(0, 600)")
+    page.wait_for_timeout(300)
+    hb = page.locator("#site-header").bounding_box()
+    c.check(abs(hb["y"]) < 1 and hb["height"] > 20, f"en-tête collé en haut après défilement (y={hb['y']:.0f}, h={hb['height']:.0f})")
+    sb = page.locator("#pl-sticky").bounding_box()
+    c.check(abs(sb["y"] - (hb["y"] + hb["height"])) < 2, f"barre de lecture collée sous l'en-tête (y={sb['y']:.0f})")
+    play_y = page.locator("#slideshow-play").bounding_box()["y"] if page.locator("#slideshow-play").is_visible() else None
+    del_y = page.locator("#pl-delete").bounding_box()["y"]
+    c.check(play_y is None or abs(play_y - del_y) < 4, "« Supprimer le diaporama » au niveau du bouton de lecture")
+    c.check(page.is_visible("#to-top"), "bouton « haut de page » visible après défilement")
+    if os.environ.get("E2E_SHOTS"): page.screenshot(path=os.environ["E2E_SHOTS"] + "/liste-collante.png")
+    page.click("#to-top")
+    page.wait_for_function("() => window.scrollY < 2", timeout=4000)
+    c.check(page.is_hidden("#to-top") and page.evaluate("document.activeElement.id") == "page-title", "haut de page : retour en haut, focus sur le titre")
+    page.evaluate("() => { document.getElementById('playlist').style.minHeight = ''; }")
+    page.set_viewport_size(vp0)
     page.locator("#pl-photos li").nth(1).get_by_role("button", name="Monter").click()
     order1 = [li.get_attribute("data-path") for li in page.locator("#pl-photos li").all()]
     c.check(order1[0] == order0[1] and order1[1] == order0[0], "bouton « Monter » : échange avec la précédente")

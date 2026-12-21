@@ -31,6 +31,7 @@ foreach ($modes as $displayMode) {
 <script src="?asset=ui-core.js&amp;v=<?= $assetVersion('ui-core.js') ?>" defer></script>
 <script src="?asset=playlist.js&amp;v=<?= $assetVersion('playlist.js') ?>" defer></script>
 <?php endif; ?>
+<script src="?asset=chrome.js&amp;v=<?= $assetVersion('chrome.js') ?>" defer></script>
 <script src="?asset=filters.js&amp;v=<?= $assetVersion('filters.js') ?>" defer></script>
 <script src="?asset=selection.js&amp;v=<?= $assetVersion('selection.js') ?>" defer></script>
 <script src="?asset=lang.js&amp;v=<?= $assetVersion('lang.js') ?>" defer></script>
@@ -63,43 +64,42 @@ foreach ($modes as $displayMode) {
 <a class="skip-link" href="#main"><?= $e($t['skip']) ?></a>
 <a class="skip-link" href="#panel"><?= $e($t['panel_title']) ?></a>
 
-<header class="site-header">
-    <?php include __DIR__ . '/lang.php'; ?>
-    <h1><?= $e($title) ?></h1>
-    <nav aria-label="<?= $e($t['breadcrumb']) ?>">
-        <ol class="breadcrumb">
-            <?php if ($crumbs === []) : ?>
-                <li><span aria-current="page"><?= $e($t['home']) ?></span></li>
-            <?php else : ?>
-                <li><a href="?"><?= $e($t['home']) ?></a></li>
-                <?php foreach ($crumbs as $i => $crumb) : ?>
-                    <?php if ($i === count($crumbs) - 1) : ?>
-                        <li><span aria-current="page"><?= $e($crumb['name']) ?></span></li>
-                    <?php else : ?>
-                        <li><a href="?dir=<?= $q($crumb['path']) ?>"><?= $e($crumb['name']) ?></a></li>
-                    <?php endif; ?>
-                <?php endforeach; ?>
-            <?php endif; ?>
-        </ol>
-    </nav>
-    <?php if ($editorAuth === 'logout') : ?>
-        <form method="post" action="?logout" class="site-header__auth">
-            <span class="badge-editor"><?= $e($t['editor_mode']) ?></span>
-            <button type="submit" class="btn"><?= $e($t['logout']) ?></button>
-        </form>
-    <?php elseif ($editorAuth === 'login') : ?>
-        <p class="site-header__auth"><a href="?login"><?= $e($t['login']) ?></a></p>
-    <?php elseif ($isEditor) : ?>
-        <p class="site-header__auth"><span class="badge-editor"><?= $e($t['editor_mode']) ?></span></p>
-    <?php endif; ?>
-    <?php if ($isEditor) : ?>
-        <p class="site-header__auth"><button type="button" id="gallery-settings-btn" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg> <?= $e($t['gallery_settings_btn']) ?></button></p>
-    <?php endif; ?>
-    <?php if (!empty($canUpdate)) : ?>
-        <form method="post" action="?update" class="site-header__auth">
-            <button type="submit" class="btn"><?= $e($t['update_lib']) ?></button>
-        </form>
-    <?php endif; ?>
+<header class="site-header" id="site-header">
+    <div class="site-header__main">
+        <h1 id="page-title" tabindex="-1"><?= $e($title) ?></h1>
+        <nav aria-label="<?= $e($t['breadcrumb']) ?>">
+            <ol class="breadcrumb">
+                <?php if ($crumbs === []) : ?>
+                    <li><span aria-current="page"><?= $e($t['home']) ?></span></li>
+                <?php else : ?>
+                    <li><a href="?"><?= $e($t['home']) ?></a></li>
+                    <?php foreach ($crumbs as $i => $crumb) : ?>
+                        <?php if ($i === count($crumbs) - 1) : ?>
+                            <li><span aria-current="page"><?= $e($crumb['name']) ?></span></li>
+                        <?php else : ?>
+                            <li><a href="?dir=<?= $q($crumb['path']) ?>"><?= $e($crumb['name']) ?></a></li>
+                        <?php endif; ?>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </ol>
+        </nav>
+    </div>
+    <div class="site-header__tools">
+        <?php include __DIR__ . '/lang.php'; ?>
+        <?php if ($isEditor) : ?>
+            <button type="button" id="gallery-settings-btn" class="iconbtn iconbtn--bordered" aria-haspopup="dialog" aria-label="<?= $e($t['gallery_settings_btn']) ?>" title="<?= $e($t['gallery_settings_btn']) ?>"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg></button>
+        <?php endif; ?>
+        <?php if ($editorAuth === 'logout') : ?>
+            <form method="post" action="?logout" class="site-header__auth">
+                <span class="badge-editor"><?= $e($t['editor_mode']) ?></span>
+                <button type="submit" class="btn"><?= $e($t['logout']) ?></button>
+            </form>
+        <?php elseif ($editorAuth === 'login') : ?>
+            <p class="site-header__auth"><a href="?login"><?= $e($t['login']) ?></a></p>
+        <?php elseif ($isEditor) : ?>
+            <p class="site-header__auth"><span class="badge-editor"><?= $e($t['editor_mode']) ?></span></p>
+        <?php endif; ?>
+    </div>
 </header>
 
 <div class="layout">
@@ -131,12 +131,17 @@ foreach ($modes as $displayMode) {
             <?php if ($mode === 'dir') : ?><p><?= $e($t['no_photos']) ?></p><?php endif; ?>
         <?php else : ?>
             <noscript><p><?= $e($t['no_js']) ?></p></noscript>
-            <?php if ($slideshow !== null) : ?>
-                <p id="slideshow-play-row"><button type="button" id="slideshow-play" class="btn btn--primary" hidden><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-play"/></svg> <?= $e($t['slideshow_play']) ?></button></p>
+            <?php if ($slideshow !== null && !$isEditor) : ?>
+                <p id="slideshow-play-row" class="pl__bar pl__bar--sticky"><button type="button" id="slideshow-play" class="btn btn--primary" hidden><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-play"/></svg> <?= $e($t['slideshow_play']) ?></button></p>
             <?php endif; ?>
         <?php if ($isEditor && $slideshow !== null) : ?>
             <?php // Éditeur de liste de lecture : rempli par playlist.js (sans JavaScript, la grille ci-dessous reste affichée). ?>
             <div id="playlist" class="pl" data-id="<?= $e($slideshow['id']) ?>" hidden>
+                <div class="pl__sticky" id="pl-sticky">
+                <p id="slideshow-play-row" class="pl__bar">
+                    <button type="button" id="slideshow-play" class="btn btn--primary" hidden><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-play"/></svg> <?= $e($t['slideshow_play']) ?></button>
+                    <button type="button" id="pl-delete" class="btn btn--danger pl__bar-delete"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-trash"/></svg> <?= $e($t['pl_delete']) ?></button>
+                </p>
                 <div class="pl__head">
                     <div class="pl__field"><label for="pl-title"><?= $e($t['slideshow_title']) ?></label>
                         <input type="text" id="pl-title" maxlength="120" autocomplete="off" value="<?= $e($slideshow['title']) ?>"></div>
@@ -145,6 +150,7 @@ foreach ($modes as $displayMode) {
                     <div class="pl__field pl__field--check"><label class="panel__check"><input type="checkbox" id="pl-loop"> <?= $e($t['loop']) ?></label></div>
                     <p id="pl-summary" class="pl__summary"></p>
                     <p id="pl-save-state" class="pl__state" role="status"></p>
+                </div>
                 </div>
                 <div class="pl__tabs" role="tablist" aria-label="<?= $e($t['pl_tabs']) ?>">
                     <button type="button" role="tab" id="pl-tab-photos" aria-controls="pl-panel-photos" aria-selected="true" class="pl__tab"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-photo"/></svg> <?= $e($t['pl_tab_photos']) ?> <span id="pl-count-photos" class="count"></span></button>
@@ -166,7 +172,6 @@ foreach ($modes as $displayMode) {
                     <p id="pl-tracks-empty" class="pl__empty" hidden><?= $e($t['au_empty']) ?></p>
                     <p id="pl-audio-total" class="pl__summary"></p>
                 </div>
-                <p class="pl__danger"><button type="button" id="pl-delete" class="btn btn--danger"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-trash"/></svg> <?= $e($t['pl_delete']) ?></button></p>
             </div>
         <?php endif; ?>
             <div id="grid-fallback">
@@ -320,11 +325,20 @@ foreach ($modes as $displayMode) {
         <p class="side__hint"><?= $e($t['profiles_server']) ?>
             <?= $e(implode(', ', array_map(static fn (string $k, bool $v): string => $k . ' ' . ($v ? '✓' : '✗'), array_keys($capabilities), $capabilities))) ?></p>
     </section>
+    <?php if (!empty($canUpdate)) : ?>
+    <section class="side__section" id="update-box" aria-labelledby="upd-title">
+        <h3 id="upd-title"><?= $e($t['update_title']) ?></h3>
+        <p class="side__hint"><?= $e($t['update_hint']) ?></p>
+        <form method="post" action="?update"><button type="submit" class="btn"><?= $e($t['update_lib']) ?></button></form>
+    </section>
+    <?php endif; ?>
     <div class="panel__buttons panel__buttons--end">
         <button type="button" id="gs-close" class="btn"><?= $e($t['close']) ?></button>
     </div>
 </dialog>
 <?php endif; ?>
+
+<button type="button" id="to-top" class="totop" hidden aria-label="<?= $e($t['to_top']) ?>" title="<?= $e($t['to_top']) ?>"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-up"/></svg></button>
 
 <?php if ($photos !== []) : ?>
 <div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-labelledby="viewer-title" aria-describedby="viewer-help" tabindex="-1" hidden>
