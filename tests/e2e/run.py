@@ -1166,6 +1166,19 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     tap = "() => { const st = document.getElementById('viewer-stage'); ['pointerdown', 'pointerup'].forEach(t => st.dispatchEvent(new PointerEvent(t, {pointerType: 'touch', isPrimary: true, clientX: 200, clientY: 200, bubbles: true}))); }"
     page.evaluate(tap)
     c.check(page.evaluate("() => document.getElementById('viewer').classList.contains('is-idle')"), "toucher l'image : les contrôles se masquent comme au clic")
+    # balayage au doigt, contrôles masqués : ils ne doivent pas réapparaître (surtout en 3D)
+    def finger_swipe(dx):
+        page.evaluate("""(dx) => { const st = document.getElementById('viewer-stage'); const ev = (t, x) => new PointerEvent(t, {pointerType: 'touch', isPrimary: true, bubbles: true, clientX: x, clientY: 300});
+            st.dispatchEvent(ev('pointerdown', 400)); for (let i = 1; i <= 6; i++) { st.dispatchEvent(ev('pointermove', 400 + dx * i / 6)); } st.dispatchEvent(ev('pointerup', 400 + dx)); }""", dx)
+    first_title = page.inner_text("#viewer-title")
+    finger_swipe(-150)
+    page.wait_for_function("(t) => document.querySelector('#viewer-title').textContent !== t", arg=first_title)
+    c.check(page.evaluate("() => document.getElementById('viewer').classList.contains('is-idle')"), "balayage au doigt : les contrôles restent masqués")
+    page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    finger_swipe(150)
+    page.wait_for_function("(t) => document.querySelector('#viewer-title').textContent === t", arg=first_title)
+    page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
+    c.check(page.evaluate("() => document.getElementById('viewer').classList.contains('is-idle')"), "balayage retour : contrôles toujours masqués")
     page.evaluate(tap)
     c.check(not page.evaluate("() => document.getElementById('viewer').classList.contains('is-idle')"), "second toucher : les contrôles reviennent")
     page.click("#viewer-bigplay")

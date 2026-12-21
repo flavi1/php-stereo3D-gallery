@@ -1675,7 +1675,8 @@
         });
 
         viewer.addEventListener('keydown', onKeydown);
-        viewer.addEventListener('pointermove', function () { wake('mouse'); });
+        // Souris seulement : un doigt qui glisse (balayage) ne doit pas faire réapparaître les contrôles.
+        viewer.addEventListener('pointermove', function (event) { if (event.pointerType === 'mouse') { wake('mouse'); } });
         viewer.addEventListener('pointerdown', function (event) {
             if (event.pointerType !== 'touch' && el.stage.contains(event.target)) { hideControlsNow(); } // clic sur l'image : on masque
             else if (event.pointerType === 'touch' && el.stage.contains(event.target)) { state.lastInput = 'touch'; } // toucher : décidé au relâchement
