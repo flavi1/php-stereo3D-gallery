@@ -131,7 +131,7 @@
  "calib_cancel": "Cancel",
  "fullscreen": "Fullscreen",
  "exit_fullscreen": "Exit fullscreen",
- "help": "Shortcuts: left and right arrows change photo, Home and End go to the first and last, space starts or stops the slideshow, plus and minus change its speed, F toggles fullscreen, M changes the display mode, Escape closes.",
+ "help": "Shortcuts: left and right arrows change photo, Home and End go to the first and last, space starts or stops the slideshow, plus and minus change its speed, F toggles fullscreen, M changes the display mode, H hides or shows the controls, Escape closes.",
  "group_2d": "2D screen",
  "group_tv": "3D television",
  "group_vr": "Headset / parallel viewing",

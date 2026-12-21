@@ -145,6 +145,18 @@
 
     function isHidden(box) { var li = box.closest('li'); return !!(li && li.hidden); } // masquée par un filtre
 
+    // Au clavier, Espace sur une vignette (lien) la coche ou la décoche, comme dans une liste de fichiers ;
+    // Maj + Espace étend la sélection jusqu'à la dernière vignette cochée. Entrée l'ouvre toujours dans la visionneuse.
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey) { return; }
+        var link = event.target.closest && event.target.closest('a.thumb');
+        var li = link && link.closest('li');
+        var box = li && li.querySelector('.pick input[data-path]');
+        if (!box || isHidden(box)) { return; }
+        event.preventDefault(); // pas de défilement de la page
+        box.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: event.shiftKey }));
+    });
+
     boxes.forEach(function (box, index) {
         box.addEventListener('click', function (event) {
             var path = box.getAttribute('data-path');

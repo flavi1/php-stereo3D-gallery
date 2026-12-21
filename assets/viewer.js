@@ -1357,6 +1357,9 @@
             toggleFullscreen();
         } else if ((key === '[' || key === ']') && L.isAnaglyph(state.mode) && !isTextTarget(target)) {
             setConverge(state.converge + (key === ']' ? CONVERGE_STEP : -CONVERGE_STEP), true);
+        } else if ((key === 'h' || key === 'H') && !isTextTarget(target) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            // Comme un clic sur l'image : masque les contrôles (le focus revient à la visionneuse), ou les ramène.
+            if (viewer.classList.contains('is-idle')) { wake('keyboard'); } else { hideControlsNow(); viewer.focus(); }
         } else if ((key === 'm' || key === 'M') && !isTextTarget(target)) {
             cycleMode();
         } else {

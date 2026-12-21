@@ -131,7 +131,7 @@
  "calib_cancel": "Hủy",
  "fullscreen": "Toàn màn hình",
  "exit_fullscreen": "Thoát toàn màn hình",
- "help": "Phím tắt: mũi tên trái và phải để đổi ảnh, Home và End để tới ảnh đầu và cuối, phím cách để bắt đầu hoặc dừng trình chiếu, dấu cộng và trừ để đổi tốc độ, F để toàn màn hình, M để đổi chế độ hiển thị, Esc để đóng.",
+ "help": "Phím tắt: mũi tên trái và phải để đổi ảnh, Home và End để tới ảnh đầu và cuối, phím cách để bắt đầu hoặc dừng trình chiếu, dấu cộng và trừ để đổi tốc độ, F để toàn màn hình, M để đổi chế độ hiển thị, H để ẩn hoặc hiện các nút điều khiển, Esc để đóng.",
  "group_2d": "Màn hình 2D",
  "group_tv": "Tivi 3D",
  "group_vr": "Kính VR / nhìn song song",

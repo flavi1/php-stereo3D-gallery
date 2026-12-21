@@ -475,6 +475,10 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     c.check(page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')"), "les flèches ne révèlent pas les contrôles")
     page.keyboard.press("Tab")
     c.check(not page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')"), "Tab révèle les contrôles")
+    page.keyboard.press("h")
+    c.check(page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')") and page.evaluate("document.activeElement.id") == "viewer", "touche H : contrôles masqués, focus sur la visionneuse")
+    page.keyboard.press("h")
+    c.check(not page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')"), "touche H de nouveau : contrôles ramenés")
 
     print("Focus piégé dans la visionneuse")
     page.focus("#viewer-close")
@@ -770,6 +774,16 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     c.check(page.locator(".pick input:checked").count() == 5, "la sélection survit au rechargement")
     page.click("#bar-clear")
     c.check(page.locator(".pick input:checked").count() == 0 and page.is_hidden("#selbar"), "tout désélectionner : la barre disparaît")
+    # clavier : Espace sur une vignette la coche, Entrée l'ouvre
+    page.locator("a.thumb").first.focus()
+    page.keyboard.press("Space")
+    c.check(page.locator(".pick input:checked").count() == 1 and page.locator("a.thumb").first.evaluate("a => a.closest('li').querySelector('input').checked"), "Espace sur une vignette : elle est cochée")
+    page.keyboard.press("Space")
+    c.check(page.locator(".pick input:checked").count() == 0, "Espace de nouveau : décochée")
+    page.locator("a.thumb").nth(0).focus(); page.keyboard.press("Space")
+    page.locator("a.thumb").nth(2).focus(); page.keyboard.press("Shift+Space")
+    c.check(page.locator(".pick input:checked").count() == 3, "Maj + Espace : plage de vignettes")
+    page.click("#bar-clear")
     # filtres : Photos / Vidéos, 2D / 3D
     c.check(page.is_visible("#filters-box"), "panneau latéral : filtres affichés")
     n_all = page.locator("li:has(a.thumb)").count()
