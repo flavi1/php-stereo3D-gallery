@@ -237,7 +237,7 @@ foreach ($modes as $displayMode) {
                     <li class="slideshows__item"><a href="?show=<?= $e(rawurlencode($show['id'])) ?>"><?= $e(strtr($t['js.open_slideshow'], ['{title}' => $show['title'], '{n}' => (string) $show['count']])) ?></a></li>
                 <?php endforeach; ?>
             </ul>
-            <?php if ($isEditor) : ?><p id="ss-message" class="side__message" role="status"></p><?php endif; ?>
+            <p id="ss-message" class="side__message" role="status"></p>
         </section>
     <?php endif; ?>
 </aside>

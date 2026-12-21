@@ -364,7 +364,7 @@ $r = App::respond(['show' => 'fin-de-novembre'], $sv, $sg, $o);
 same(200, $r->status, 'diaporama ouvert par son lien');
 $d = $data($r);
 same([2, 'Renommé', 8, false, true], [count($d['photos']), $d['slideshow']['title'], $d['slideshow']['interval'], $d['editor'], $d['share']], 'visiteur : photos, titre, vitesse, partage proposé');
-check(!str_contains($r->body, 'class="pick"') && !str_contains($r->body, 'id="ss-save"') && count($d['slideshows']) === 1 && str_contains($r->body, 'id="ss-list"') && !str_contains($r->body, 'iconbtn'), 'visiteur : pas de cases ni d’enregistrement, mais la liste des diaporamas (liens seulement)');
+check(!str_contains($r->body, 'class="pick"') && !str_contains($r->body, 'id="ss-save"') && count($d['slideshows']) === 1 && str_contains($r->body, 'id="ss-list"') && !str_contains($r->body, 'iconbtn'), 'visiteur : pas de cases ni d’enregistrement, mais la liste des diaporamas');
 check(str_contains($r->body, 'id="viewer-share"') && str_contains($r->body, 'id="viewer-download"'), 'boutons télécharger et partager');
 same(404, App::respond(['show' => 'inconnu'], $sv, $sg, $o)->status, 'diaporama inconnu : 404');
 same(404, App::respond(['show' => '../etc/passwd'], $sv, $sg, $o)->status, 'identifiant hostile : 404');

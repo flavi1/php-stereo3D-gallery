@@ -25,8 +25,17 @@
 
     // ---------------------------------------------------------------- partage (éditeur ou visiteur)
 
+    // Le lien reporte le mode d'affichage choisi par la personne qui le copie (?viewmode=2d, sbs, ana-rc…).
+    function currentMode() {
+        try {
+            var mode = JSON.parse(localStorage.getItem('stereo3d-gallery') || '{}').mode;
+            return typeof mode === 'string' && /^[a-z0-9-]{1,16}$/.test(mode) ? mode : '';
+        } catch (e) { return ''; }
+    }
+
     function shareUrl(id) {
-        return location.origin + location.pathname + '?show=' + encodeURIComponent(id);
+        var mode = currentMode();
+        return location.origin + location.pathname + '?show=' + encodeURIComponent(id) + (mode ? '&viewmode=' + encodeURIComponent(mode) : '');
     }
 
     function copyLink(id, button, statusEl) {
@@ -71,6 +80,26 @@
             timer = window.setTimeout(function () {
                 if (typeof daysForm.requestSubmit === 'function') { daysForm.requestSubmit(); } else { daysForm.submit(); }
             }, 700);
+        });
+    }
+
+    // Visiteurs : la liste des diaporamas est écrite par le serveur ; on y ajoute « Copier le lien ».
+    if (!data.editor && data.share) {
+        var plainList = $('ss-list');
+        Array.prototype.forEach.call(plainList ? plainList.querySelectorAll('li') : [], function (li) {
+            var a = li.querySelector('a');
+            var id = a ? decodeURIComponent((a.getAttribute('href') || '').replace(/^\?show=/, '')) : '';
+            if (!id) { return; }
+            var copy = document.createElement('button');
+            copy.type = 'button';
+            copy.className = 'btn';
+            copy.textContent = t.copy_link;
+            copy.setAttribute('aria-label', t.copy_link + ' : ' + a.textContent);
+            copy.addEventListener('click', function () { copyLink(id, copy, $('ss-message')); });
+            var box = document.createElement('span');
+            box.className = 'slideshows__actions';
+            box.appendChild(copy);
+            li.appendChild(box);
         });
     }
 
