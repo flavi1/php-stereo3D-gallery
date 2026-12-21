@@ -306,5 +306,13 @@
  "js.slideshow_end": "End of the slideshow.",
  "js.pl_play_from": "Play from {name}",
  "js.pl_play_from_short": "Play from here",
- "fmt_datetime_alt": "{date}, {time}"
+ "fmt_datetime_alt": "{date}, {time}",
+ "js.act_caption": "Edit description…",
+ "js.act_caption_short": "Description",
+ "js.cap_label": "Image description",
+ "js.cap_title": "Description of “{name}”",
+ "js.cap_help": "Read by screen readers instead of the file name. Saved in an .xmp file next to the original, which is never modified. Leave empty to remove it.",
+ "js.cap_save": "Save",
+ "js.cap_saved": "Description saved.",
+ "js.cap_removed": "Description removed."
 }

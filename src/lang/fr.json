@@ -306,5 +306,13 @@
  "js.slideshow_end": "Fin du diaporama.",
  "js.pl_play_from": "Lire à partir de {name}",
  "js.pl_play_from_short": "Lire à partir d’ici",
- "fmt_datetime_alt": "{date}, {time}"
+ "fmt_datetime_alt": "{date}, {time}",
+ "js.act_caption": "Modifier la description…",
+ "js.act_caption_short": "Description",
+ "js.cap_label": "Description de l’image",
+ "js.cap_title": "Description de « {name} »",
+ "js.cap_help": "Lue par les lecteurs d’écran à la place du nom du fichier. Enregistrée dans un fichier .xmp à côté de l’original, qui n’est jamais modifié. Laissez vide pour la retirer.",
+ "js.cap_save": "Enregistrer",
+ "js.cap_saved": "Description enregistrée.",
+ "js.cap_removed": "Description retirée."
 }

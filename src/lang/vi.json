@@ -306,5 +306,13 @@
  "js.slideshow_end": "Hết trình chiếu.",
  "js.pl_play_from": "Phát từ {name}",
  "js.pl_play_from_short": "Phát từ đây",
- "fmt_datetime_alt": "{date}, {time}"
+ "fmt_datetime_alt": "{date}, {time}",
+ "js.act_caption": "Sửa mô tả…",
+ "js.act_caption_short": "Mô tả",
+ "js.cap_label": "Mô tả ảnh",
+ "js.cap_title": "Mô tả của “{name}”",
+ "js.cap_help": "Trình đọc màn hình sẽ đọc thay cho tên tệp. Lưu trong tệp .xmp bên cạnh bản gốc, bản gốc không bị sửa. Để trống để xóa.",
+ "js.cap_save": "Lưu",
+ "js.cap_saved": "Đã lưu mô tả.",
+ "js.cap_removed": "Đã xóa mô tả."
 }

@@ -395,10 +395,59 @@
         if (kebab.getAttribute('aria-expanded') === 'true') { S.closeMenu(true); return; }
         S.openMenu(kebab, [
             { label: t.act_add, icon: 'playlist-add', onSelect: function () { addToSlideshow([path]); } },
+            { label: t.act_caption, icon: 'pencil', onSelect: function () { editCaption(path); } },
             { label: t.act_download, icon: 'download', onSelect: function () { downloadOriginal(path); } },
             { label: t.act_delete, icon: 'trash', danger: true, separatorBefore: true, onSelect: function () { deleteFiles([path]); } }
         ]);
     });
+
+    // Description de l'image (texte alternatif), enregistrée dans un fichier XMP à côté de l'original.
+    function editCaption(path) {
+        var photo = data.photos.filter(function (p) { return p.path === path; })[0];
+        if (!photo) { return; }
+        var field = S.el('div', 'dlg__field');
+        var label = S.el('label', '', t.cap_label);
+        label.setAttribute('for', 'caption-text');
+        var area = S.el('textarea');
+        area.id = 'caption-text';
+        area.rows = 4;
+        area.maxLength = 500;
+        area.value = photo.caption || '';
+        area.setAttribute('aria-describedby', 'caption-help');
+        var help = S.el('p', 'dlg__hint', t.cap_help);
+        help.id = 'caption-help';
+        field.appendChild(label);
+        field.appendChild(area);
+        field.appendChild(help);
+        return S.modal({
+            title: fmt(t.cap_title, { name: photo.title }), body: field,
+            buttons: [{ label: t.cancel, value: false }, { label: t.cap_save, value: true, kind: 'primary', icon: 'check' }],
+            onOpen: function () { area.focus(); area.setSelectionRange(area.value.length, area.value.length); }
+        }).then(function (ok) {
+            if (!ok) { return; }
+            var text = area.value.replace(/\s+/g, ' ').trim();
+            if (text === (photo.caption || '')) { return; }
+            return request('caption', { path: path, text: text }).then(function (result) {
+                if (!result.ok) { S.toast(S.errorText(result)); return; }
+                var caption = result.json.caption || '';
+                photo.caption = caption;
+                photo.alt = caption ? caption + ' · ' + photo.altBase : photo.altBase;
+                var thumb = document.querySelector('a.thumb[data-index="' + data.photos.indexOf(photo) + '"]');
+                var media = thumb && (thumb.querySelector('img') || thumb.querySelector('video'));
+                if (media) { media.setAttribute(media.tagName === 'IMG' ? 'alt' : 'aria-label', photo.alt); }
+                if (window.Stereo3DViewer && window.Stereo3DViewer.setAlt) { window.Stereo3DViewer.setAlt(path, photo.alt, caption); }
+                S.toast(caption ? t.cap_saved : t.cap_removed);
+            }, function () { S.toast(t.error_network); });
+        });
+    }
+
+    var viewerCaption = $('viewer-caption');
+    if (viewerCaption) {
+        viewerCaption.addEventListener('click', function () {
+            var photo = window.Stereo3DViewer && window.Stereo3DViewer.current();
+            if (photo) { editCaption(photo.path); }
+        });
+    }
 
     // Téléchargement de l'original (jamais redimensionné), nommé comme dans la visionneuse : « 2026-11-30_10_00_00.jpg ».
     function downloadOriginal(path) {

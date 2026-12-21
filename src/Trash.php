@@ -41,6 +41,9 @@ final class Trash
                 $failed[] = ['path' => $clean, 'error' => 'not_writable'];
                 continue;
             }
+            if (is_file($source . '.xmp')) { // la description (sidecar) suit le fichier
+                @rename($source . '.xmp', $target . '.xmp');
+            }
             $moved[] = $clean;
         }
         return ['moved' => $moved, 'failed' => $failed];

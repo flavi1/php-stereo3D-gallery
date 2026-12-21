@@ -239,3 +239,6 @@ dialog.panel--settings { width: min(34rem, 96vw); max-height: 92vh; overflow: au
 
 .pl__field--check { align-self: end; }
 .dlg__field .panel__check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+
+.dlg__field textarea { font: inherit; padding: .5rem .7rem; color: inherit; background: var(--ui-surface-2); border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius); resize: vertical; min-height: 5rem; }
+.dlg__hint { margin: 0; font-size: .85rem; color: var(--ui-text-2); }

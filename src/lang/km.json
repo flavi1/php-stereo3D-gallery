@@ -306,5 +306,13 @@
  "js.slideshow_end": "ចប់ស្លាយ។",
  "js.pl_play_from": "ចាក់ពី {name}",
  "js.pl_play_from_short": "ចាក់ពីទីនេះ",
- "fmt_datetime_alt": "{date}, {time}"
+ "fmt_datetime_alt": "{date}, {time}",
+ "js.act_caption": "កែសម្រួលការពិពណ៌នា…",
+ "js.act_caption_short": "ការពិពណ៌នា",
+ "js.cap_label": "ការពិពណ៌នារូបភាព",
+ "js.cap_title": "ការពិពណ៌នានៃ “{name}”",
+ "js.cap_help": "អានដោយកម្មវិធីអានអេក្រង់ជំនួសឈ្មោះឯកសារ។ រក្សាទុកក្នុងឯកសារ .xmp នៅជាប់ឯកសារដើម ដែលមិនត្រូវបានកែប្រែ។ ទុកទទេដើម្បីលុប។",
+ "js.cap_save": "រក្សាទុក",
+ "js.cap_saved": "បានរក្សាទុកការពិពណ៌នា។",
+ "js.cap_removed": "បានលុបការពិពណ៌នា។"
 }

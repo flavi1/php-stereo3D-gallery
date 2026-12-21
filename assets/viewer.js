@@ -1707,6 +1707,15 @@
         // Pour selection.js : lancer le diaporama depuis son premier cliché.
         window.Stereo3DViewer = {
             current: function () { return photos[state.index] || null; },
+            /** Nouvelle description d'une photo (texte alternatif), saisie dans l'éditeur sans recharger la page. */
+            setAlt: function (path, alt, caption) {
+                photos.forEach(function (p, i) {
+                    if (p.path !== path) { return; }
+                    p.alt = alt;
+                    p.caption = caption;
+                    if (i === state.index) { el.alt.textContent = alt; }
+                });
+            },
             open: function (index, play) {
                 openAt(index, true, 'keyboard');
                 if (play) { setPlaying(true, true); }

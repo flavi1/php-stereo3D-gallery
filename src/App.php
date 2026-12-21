@@ -417,6 +417,7 @@ final class App
         $viewBox = [$profiles['view']['width'], $profiles['view']['height']];
         $photos = [];
         $indexOf = [];
+        $captions = Captions::forPhotos($list, self::cacheDir($gallery->root(), $options));
         foreach ($list as $i => $photo) {
             [$tw, $th] = Thumbnailer::targetSize($photo->layout, $photo->width, $photo->height, $maxW, $maxH);
             $indexOf[spl_object_id($photo)] = $i;
@@ -436,7 +437,9 @@ final class App
                 'w' => $photo->width,
                 'h' => $photo->height,
                 'title' => $photo->title($t),
-                'alt' => $photo->alt($t),
+                'alt' => $photo->alt($t, $captions[$photo->path] ?? null),
+                'altBase' => $photo->alt($t),
+                'caption' => $captions[$photo->path] ?? '',
             ];
         }
         $sectionsView = [];
@@ -592,7 +595,7 @@ final class App
             return self::update($server, $options);
         }
         $api = (string) ($get['api'] ?? '');
-        if (!in_array($api, ['save', 'delete', 'profiles', 'purge', 'create', 'add', 'files-delete', 'audio-save', 'upload', 'ping', 'duplicate'], true)) {
+        if (!in_array($api, ['save', 'delete', 'profiles', 'purge', 'create', 'add', 'files-delete', 'audio-save', 'upload', 'ping', 'duplicate', 'caption'], true)) {
             return self::text(404, 'Page introuvable.');
         }
         if (!self::isEditor($options)) {
@@ -620,6 +623,16 @@ final class App
             $paths = is_array($data['paths'] ?? null) ? array_values($data['paths']) : [];
             $result = Trash::move($gallery, $paths);
             return self::json(200, ['ok' => $result['failed'] === []] + $result);
+        }
+        if ($api === 'caption') {
+            $path = is_string($data['path'] ?? null) ? $gallery->file($data['path']) : null;
+            if ($path === null || !is_string($data['text'] ?? null)) {
+                return self::json(400, ['error' => 'invalid']);
+            }
+            $result = Captions::write($path, $data['text']);
+            return isset($result['error'])
+                ? self::json($result['error'] === 'invalid' ? 400 : 500, ['error' => $result['error']])
+                : self::json(200, ['ok' => true, 'caption' => $result['caption']]);
         }
         $id = null;
         if (isset($data['id'])) {

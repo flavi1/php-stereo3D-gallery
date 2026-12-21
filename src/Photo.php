@@ -62,7 +62,7 @@ final class Photo
      * vignettes voisines se distinguent dès les premiers mots ; « · vidéo » pour une vidéo ; le nom du fichier si la date
      * est inconnue). Le mot « photo » est omis : le lecteur d'écran dit déjà « image ».
      */
-    public function alt(?array $t = null): string
+    public function alt(?array $t = null, ?string $caption = null): string
     {
         $t ??= Messages::for('fr');
         $parts = [$this->takenAt($t, 'fmt_datetime_alt') ?? $this->name];
@@ -71,6 +71,9 @@ final class Photo
         }
         if ($this->isVideo()) {
             $parts[] = mb_strtolower($t['noun_video']);
+        }
+        if ($caption !== null && $caption !== '') {
+            array_unshift($parts, $caption); // la description saisie d'abord : c'est elle qui distingue les images
         }
         return implode(' · ', $parts);
     }
