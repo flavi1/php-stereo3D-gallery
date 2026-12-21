@@ -256,6 +256,66 @@ final class Gallery
         return $this->listing("$m[1]/$m[2]/$m[3]", $skipDirs)['photos'] ?? [];
     }
 
+    /**
+     * Voisins d'un dossier de l'arborescence AAAA, AAAA/MM ou AAAA/MM/JJ : le plus proche dossier du même niveau,
+     * avant et après, qui contient au moins une photo ou vidéo (au jour près, quel que soit le mois ou l'année).
+     *
+     * @param list<string> $skipDirs
+     * @return array{level: string, prev: ?string, next: ?string}|null null si $relative n'est pas un dossier daté
+     */
+    public function adjacent(string $relative, array $skipDirs = []): ?array
+    {
+        $rel = self::cleanRelative($relative);
+        if ($rel === null || !preg_match('#^(\d{4})(?:/(\d{2})(?:/(\d{2}))?)?$#', $rel, $m)) {
+            return null;
+        }
+        $level = isset($m[3]) ? 'day' : (isset($m[2]) ? 'month' : 'year');
+        if ($level === 'day' && !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return null;
+        }
+        if ($level === 'month' && ((int) $m[2] < 1 || (int) $m[2] > 12)) {
+            return null;
+        }
+        $days = [];
+        foreach ($this->numericDirs('', 4) as $year) {
+            foreach ($this->numericDirs($year, 2) as $month) {
+                foreach ($this->numericDirs("$year/$month", 2) as $day) {
+                    if (checkdate((int) $month, (int) $day, (int) $year)) {
+                        $days[] = "$year/$month/$day";
+                    }
+                }
+            }
+        }
+        $cut = static fn (string $day): string => $level === 'day' ? $day : substr($day, 0, $level === 'month' ? 7 : 4);
+        $hasMedia = function (string $day) use ($skipDirs): bool {
+            $abs = $this->dir($day);
+            if ($abs === null || in_array($abs, $skipDirs, true)) {
+                return false;
+            }
+            foreach (@scandir($abs) ?: [] as $name) {
+                if ($name !== '' && $name[0] !== '.' && self::isMediaName($name) && is_file($abs . DIRECTORY_SEPARATOR . $name)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        $prev = null;
+        foreach (array_reverse($days) as $day) {
+            if ($cut($day) < $rel && $hasMedia($day)) {
+                $prev = $cut($day);
+                break;
+            }
+        }
+        $next = null;
+        foreach ($days as $day) {
+            if ($cut($day) > $rel && $hasMedia($day)) {
+                $next = $cut($day);
+                break;
+            }
+        }
+        return ['level' => $level, 'prev' => $prev, 'next' => $next];
+    }
+
     /** @return list<string> noms de sous-dossiers composés de $digits chiffres, en ordre croissant */
     private function numericDirs(string $relative, int $digits): array
     {

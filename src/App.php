@@ -320,6 +320,7 @@ final class App
         $notice = null;
         $slideshow = null;
         $mode = 'dir';
+        $dateNav = []; // voisins datés du dossier courant (précédent / suivant)
         $crumbLabel = null;
         $audio = null;
         $music = [];
@@ -405,6 +406,25 @@ final class App
                 return self::text(404, $t['not_found']);
             }
             $rel = (string) Gallery::cleanRelative($strings('dir'));
+            $near = $gallery->adjacent($rel, $skip);
+            if ($near !== null && ($near['prev'] !== null || $near['next'] !== null)) {
+                $label = static function (string $path) use ($near, $t): string {
+                    $p = array_map('intval', explode('/', $path));
+                    if ($near['level'] === 'day') {
+                        return (string) Messages::dateText($t, $p[0], $p[1], $p[2], true);
+                    }
+                    $months = explode('|', $t['months']);
+                    return $near['level'] === 'month' ? Messages::fill($t['fmt_month'], ['month' => $months[$p[1] - 1] ?? '', 'y' => $p[0]]) : (string) $p[0];
+                };
+                foreach (['prev', 'next'] as $side) {
+                    if ($near[$side] !== null) {
+                        $dateNav[$side] = [
+                            'path' => $near[$side], 'label' => $label($near[$side]),
+                            'aria' => Messages::fill($t["nav_{$side}_{$near['level']}"], ['label' => $label($near[$side])]),
+                        ];
+                    }
+                }
+            }
             $folders = $listing['folders'];
             $list = $listing['photos'];
             $sections[] = ['heading' => null, 'date' => null, 'photos' => $list];
@@ -482,6 +502,7 @@ final class App
             'rel' => $rel,
             'mode' => $mode,
             'crumbs' => $crumbs,
+            'dateNav' => $dateNav,
             'folders' => $folders,
             'photos' => $photos,
             'sections' => $sectionsView,

@@ -911,6 +911,31 @@ Trash::move($cgal, ['2026/12/08/16_00_00.jpg']);
 check(is_file("$cg/.trash/2026/12/08/16_00_00.jpg.xmp") && !is_file("$cg/2026/12/08/16_00_00.jpg.xmp"), 'corbeille : le sidecar suit le fichier');
 removeTree($cg);
 
+section('Navigation par date (précédent / suivant)');
+$ng = tempDir();
+foreach (['2025/12/31/10_00_00.jpg', '2026/01/02/10_00_00.jpg', '2026/01/05/10_00_00.jpg', '2026/03/10/10_00_00.jpg'] as $f) {
+    mkdir(dirname("$ng/$f"), 0775, true);
+    makeImage("$ng/$f", 20, 10);
+}
+mkdir("$ng/2026/01/03", 0775, true); // jour vide : ignoré
+mkdir("$ng/2026/01/04", 0775, true);
+file_put_contents("$ng/2026/01/04/notes.txt", 'pas un média');
+$ngal = new Gallery($ng);
+same(['level' => 'day', 'prev' => '2025/12/31', 'next' => '2026/01/05'], $ngal->adjacent('2026/01/02'), 'jour : voisins qui ont des photos');
+same(['level' => 'day', 'prev' => '2026/01/02', 'next' => '2026/03/10'], $ngal->adjacent('2026/01/05'), 'jour : saute les jours vides et change de mois');
+same(['level' => 'day', 'prev' => '2026/03/10', 'next' => null], $ngal->adjacent('2026/03/11'), 'jour sans dossier : le plus proche avant, rien après');
+same(['level' => 'month', 'prev' => '2025/12', 'next' => '2026/03'], $ngal->adjacent('2026/01'), 'mois : voisins');
+same(['level' => 'year', 'prev' => '2025', 'next' => null], $ngal->adjacent('2026'), 'année : voisins');
+same(null, $ngal->adjacent('2026/13'), 'mois invalide');
+same(null, $ngal->adjacent('2026/02/30'), 'jour invalide');
+same(null, $ngal->adjacent('vacances'), 'dossier non daté : pas de navigation');
+$nv = App::respond(['dir' => '2026/01/02'], ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'galerie.test', 'REQUEST_URI' => '/'], $ng, ['passthrough' => false, 'cacheDir' => "$ng/.cache"]);
+check(str_contains($nv->body, 'class="btn datenav__prev"') && str_contains($nv->body, 'href="?dir=2025/12/31"') && str_contains($nv->body, 'href="?dir=2026/01/05"') && str_contains($nv->body, 'datenav__next'), 'page : boutons précédent / suivant vers les jours voisins');
+$nv2 = App::respond(['dir' => '2026/03/10'], ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'galerie.test', 'REQUEST_URI' => '/'], $ng, ['passthrough' => false, 'cacheDir' => "$ng/.cache"]);
+check(str_contains($nv2->body, 'datenav__prev') && !str_contains($nv2->body, 'datenav__next'), 'page : pas de bouton « suivant » sur le dernier jour');
+check(!str_contains(App::respond([], ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'galerie.test', 'REQUEST_URI' => '/'], $ng, ['passthrough' => false, 'cacheDir' => "$ng/.cache"])->body, 'datenav'), 'racine : pas de navigation par date');
+removeTree($ng);
+
 section('Profils de dimensions : vignettes et vues');
 $pn = ImageProfiles::normalize(['thumb' => ['width' => 99999, 'height' => 1, 'quality' => '70'], 'view' => 'x']);
 same([1024, 96, 70], [$pn['thumb']['width'], $pn['thumb']['height'], $pn['thumb']['quality']], 'profils : valeurs ramenées dans les bornes');

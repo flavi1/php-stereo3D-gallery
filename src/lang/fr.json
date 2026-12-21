@@ -314,5 +314,13 @@
  "js.cap_help": "Lue par les lecteurs d’écran à la place du nom du fichier. Enregistrée dans un fichier .xmp à côté de l’original, qui n’est jamais modifié. Laissez vide pour la retirer.",
  "js.cap_save": "Enregistrer",
  "js.cap_saved": "Description enregistrée.",
- "js.cap_removed": "Description retirée."
+ "js.cap_removed": "Description retirée.",
+ "date_nav": "Navigation par date",
+ "nav_prev_day": "Jour précédent avec photos : {label}",
+ "nav_next_day": "Jour suivant avec photos : {label}",
+ "nav_prev_month": "Mois précédent avec photos : {label}",
+ "nav_next_month": "Mois suivant avec photos : {label}",
+ "nav_prev_year": "Année précédente avec photos : {label}",
+ "nav_next_year": "Année suivante avec photos : {label}",
+ "fmt_month": "{month} {y}"
 }

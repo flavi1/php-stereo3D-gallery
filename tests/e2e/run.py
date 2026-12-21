@@ -772,6 +772,20 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     c.check(page.locator(".pick input:checked").count() == 0 and page.is_hidden("#selbar"), "tout désélectionner : la barre disparaît")
     axe("page période, éditeur, menu ⋮")
 
+    # navigation par date : jour précédent / suivant qui a des photos
+    page.goto(f"{base}?dir=2026/11/30")
+    nxt = page.locator("a.datenav__next")
+    c.check(nxt.count() == 1 and page.locator("nav.datenav").get_attribute("aria-label") != "", "jour : bouton « suivant » dans une navigation étiquetée")
+    target = nxt.get_attribute("href")
+    c.check("aria-label" in nxt.evaluate("e => e.getAttributeNames()") and "Jour suivant" in nxt.get_attribute("aria-label"), f"bouton suivant : nom accessible complet ({nxt.get_attribute('aria-label')})")
+    axe("navigation par date")
+    nxt.click()
+    c.check(page.url.endswith(target) and page.locator("a.thumb").count() >= 1, f"« suivant » mène au jour suivant ayant des photos ({target})")
+    page.locator("a.datenav__prev").click()
+    c.check(page.url.endswith("dir=2026/11/30"), "« précédent » ramène au jour de départ")
+    page.goto(period)
+    page.wait_for_selector("#selbar", state="attached")
+
     # menu ⋮ : ouverture, clavier, fermeture
     kebab = page.locator("button.kebab").first
     kebab.focus()

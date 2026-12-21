@@ -314,5 +314,13 @@
  "js.cap_help": "Trình đọc màn hình sẽ đọc thay cho tên tệp. Lưu trong tệp .xmp bên cạnh bản gốc, bản gốc không bị sửa. Để trống để xóa.",
  "js.cap_save": "Lưu",
  "js.cap_saved": "Đã lưu mô tả.",
- "js.cap_removed": "Đã xóa mô tả."
+ "js.cap_removed": "Đã xóa mô tả.",
+ "date_nav": "Điều hướng theo ngày",
+ "nav_prev_day": "Ngày trước có ảnh: {label}",
+ "nav_next_day": "Ngày sau có ảnh: {label}",
+ "nav_prev_month": "Tháng trước có ảnh: {label}",
+ "nav_next_month": "Tháng sau có ảnh: {label}",
+ "nav_prev_year": "Năm trước có ảnh: {label}",
+ "nav_next_year": "Năm sau có ảnh: {label}",
+ "fmt_month": "{month} {y}"
 }

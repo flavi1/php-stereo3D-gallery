@@ -314,5 +314,13 @@
  "js.cap_help": "Read by screen readers instead of the file name. Saved in an .xmp file next to the original, which is never modified. Leave empty to remove it.",
  "js.cap_save": "Save",
  "js.cap_saved": "Description saved.",
- "js.cap_removed": "Description removed."
+ "js.cap_removed": "Description removed.",
+ "date_nav": "Date navigation",
+ "nav_prev_day": "Previous day with photos: {label}",
+ "nav_next_day": "Next day with photos: {label}",
+ "nav_prev_month": "Previous month with photos: {label}",
+ "nav_next_month": "Next month with photos: {label}",
+ "nav_prev_year": "Previous year with photos: {label}",
+ "nav_next_year": "Next year with photos: {label}",
+ "fmt_month": "{month} {y}"
 }
