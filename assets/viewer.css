@@ -186,6 +186,31 @@ html.has-viewer { overflow: hidden; }
 .viewer__bar--bottom { bottom: 0; justify-content: center; }
 .viewer__title { flex: 1 1 12rem; margin: 0; font-size: 1rem; font-weight: 600; }
 
+.viewer__music {
+    position: absolute; right: 1rem; bottom: 5rem; z-index: 3; box-sizing: border-box; width: min(20rem, calc(100% - 2rem));
+    display: flex; flex-direction: column; gap: .75rem; padding: 1rem; color: #fff;
+    background: rgba(18, 18, 20, .97); border: 1px solid rgba(255, 255, 255, .35); border-radius: .9rem; box-shadow: 0 .6rem 1.8rem rgba(0, 0, 0, .5);
+}
+.viewer__music[hidden] { display: none; }
+.viewer.is-idle .viewer__music { opacity: 0; pointer-events: none; }
+.viewer__music-head { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
+.viewer__music-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer__music-pos { font-size: .85rem; color: #d0d0d0; white-space: nowrap; }
+.viewer__music-state { margin: -.35rem 0 0; font-size: .85rem; color: #d0d0d0; }
+.viewer__music-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.viewer__music-row .btn { flex: 1; min-height: 2.75rem; display: inline-flex; align-items: center; justify-content: center; }
+.viewer__music-row .btn[aria-pressed="true"] { border-color: #7cc4ff; background: rgba(124, 196, 255, .18); }
+.viewer__music-vol .btn { flex: none; width: 2.75rem; }
+.viewer__music-range { flex: 1; min-width: 0; accent-color: #7cc4ff; }
+.viewer__music-hint { margin: 0; font-size: .78rem; color: #c4c4c4; }
+@media (pointer: coarse) { /* le volume se règle avec les touches du téléphone */
+    .viewer__music-range { display: none; }
+    .viewer__music-vol .btn { flex: 1; width: auto; }
+    .viewer__music-hint { display: none; }
+}
+@media (max-width: 40rem) {
+    .viewer__music { left: .5rem; right: .5rem; width: auto; }
+}
 .viewer__speed { display: inline-flex; align-items: center; gap: .5rem; }
 .viewer__interval { min-width: 6.5rem; text-align: center; }
 

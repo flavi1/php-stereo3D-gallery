@@ -53,6 +53,12 @@ foreach ($modes as $displayMode) {
 <symbol id="i-playlist" viewBox="0 0 24 24"><path d="M14 17v-13h4"/><path d="M3 6h7"/><path d="M3 10h7"/><path d="M3 14h4"/><path d="M14 17m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/></symbol>
 <symbol id="i-video-play" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5 -2.5z"/></symbol>
 <symbol id="i-video-pause" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5"/><path d="M14 9.5v5"/></symbol>
+<symbol id="i-volume" viewBox="0 0 24 24"><path d="M15 8a5 5 0 0 1 0 8"/><path d="M17.7 5a9 9 0 0 1 0 14"/><path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/></symbol>
+<symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M16 10l4 4m0 -4l-4 4"/><path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+<symbol id="i-skip-prev" viewBox="0 0 24 24"><path d="M20 5v14l-12 -7z"/><path d="M5 5v14"/></symbol>
+<symbol id="i-skip-next" viewBox="0 0 24 24"><path d="M4 5v14l12 -7z"/><path d="M19 5v14"/></symbol>
 <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6 -6l6 6"/></symbol>
 <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"/></symbol>
 <symbol id="i-grip" viewBox="0 0 24 24"><path d="M9 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M9 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M9 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M15 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M15 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M15 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></symbol>
@@ -373,9 +379,6 @@ foreach ($modes as $displayMode) {
             <?php if ($share && $slideshow !== null) : ?>
                 <button type="button" id="viewer-share" class="btn"><?= $e($t['share']) ?></button>
             <?php endif; ?>
-            <?php if ($music !== []) : ?>
-                <button type="button" id="viewer-music" class="btn" aria-pressed="true"><?= $e($t['js.music_label_on']) ?></button>
-            <?php endif; ?>
             <button type="button" id="viewer-settings" class="btn" aria-haspopup="dialog"><?= $e($t['settings']) ?></button>
             <button type="button" id="viewer-fullscreen" class="btn" data-exit="<?= $e($t['exit_fullscreen']) ?>"><?= $e($t['fullscreen']) ?></button>
         </div>
@@ -392,6 +395,23 @@ foreach ($modes as $displayMode) {
                 <span id="viewer-interval" class="viewer__interval"></span>
                 <button type="button" id="viewer-faster" class="btn btn--icon" aria-label="<?= $e($t['speed_up']) ?>"><span aria-hidden="true">+</span></button>
             </span>
+            <button type="button" id="viewer-music" class="btn btn--icon" hidden aria-haspopup="true" aria-expanded="false" aria-controls="viewer-music-panel" aria-label="<?= $e($t['music_btn']) ?>" title="<?= $e($t['music_btn']) ?>"><svg class="ic" aria-hidden="true" focusable="false"><use id="viewer-music-icon" href="#i-volume"/></svg></button>
+        </div>
+
+        <div id="viewer-music-panel" class="viewer__music" role="group" aria-label="<?= $e($t['music_panel']) ?>" hidden>
+            <div class="viewer__music-head"><span id="music-title" class="viewer__music-title"></span><span id="music-pos" class="viewer__music-pos"></span></div>
+            <p id="music-state" class="viewer__music-state"></p>
+            <div class="viewer__music-row">
+                <button type="button" id="music-prev" class="btn btn--icon" aria-label="<?= $e($t['js.music_prev']) ?>" title="<?= $e($t['js.music_prev']) ?>"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-skip-prev"/></svg></button>
+                <button type="button" id="music-pause" class="btn btn--icon" aria-pressed="false" aria-label="<?= $e($t['js.music_pause']) ?>" title="<?= $e($t['js.music_pause']) ?>"><svg class="ic" aria-hidden="true" focusable="false"><use id="music-pause-icon" href="#i-pause"/></svg></button>
+                <button type="button" id="music-stop" class="btn btn--icon" aria-label="<?= $e($t['js.music_stop']) ?>" title="<?= $e($t['js.music_stop']) ?>"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-stop"/></svg></button>
+                <button type="button" id="music-next" class="btn btn--icon" aria-label="<?= $e($t['js.music_next']) ?>" title="<?= $e($t['js.music_next']) ?>"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-skip-next"/></svg></button>
+            </div>
+            <div class="viewer__music-row viewer__music-vol">
+                <button type="button" id="music-mute" class="btn btn--icon" aria-pressed="false" aria-label="<?= $e($t['js.music_mute']) ?>" title="<?= $e($t['js.music_mute']) ?>"><svg class="ic" aria-hidden="true" focusable="false"><use id="music-mute-icon" href="#i-volume"/></svg></button>
+                <input type="range" id="music-volume" class="viewer__music-range" min="0" max="100" value="80" aria-label="<?= $e($t['js.music_volume']) ?>">
+            </div>
+            <p class="viewer__music-hint"><?= $e($t['music_hint']) ?></p>
         </div>
 
         <p id="viewer-help" class="sr-only"><?= $e($t['help']) ?></p>

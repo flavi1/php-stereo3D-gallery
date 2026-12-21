@@ -482,7 +482,7 @@ same(['/musique/a.mp3', '/zic/c.mp3', '/zic/d.ogg', '/musique/b.ogg'], $data($r)
 check(str_contains($r->body, 'id="viewer-music"'), 'bouton musique présent');
 unlink("$mg/ete.m3u");
 $r = App::respond(['show' => 'ete'], $ms, $mg, $o);
-check(!str_contains($r->body, 'id="viewer-music"') && $data($r)['music'] === [], 'sans m3u : pas de bouton musique');
+check($data($r)['music'] === [] && str_contains($r->body, 'id="viewer-music" class="btn btn--icon" hidden'), 'sans m3u : aucune piste, le bouton musique reste masqué');
 // plus de playlist par défaut : un .playlist.m3u est ignoré, les vues non enregistrées n'ont pas de musique
 file_put_contents("$mg/.playlist.m3u", "musique/a.mp3\n");
 file_put_contents("$mg/2026/12/01/.playlist.m3u", "../../../musique/a.mp3\n");
