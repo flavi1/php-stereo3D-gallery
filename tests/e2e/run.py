@@ -903,6 +903,33 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     page.keyboard.press("Alt+ArrowDown")
     order3 = [li.get_attribute("data-path") for li in page.locator("#pl-photos li").all()]
     c.check(order3[1] == order2[0], "Alt + ↓ sur la poignée : descend la photo")
+    # sélection multiple : Maj + clic sur les poignées, puis glisser déplace tout le groupe
+    rowsel = lambda k: page.locator("#pl-photos li").nth(k)
+    page.evaluate("() => window.scrollTo(0, document.querySelector('#pl-photos').getBoundingClientRect().top + window.scrollY - 120)")
+    rowsel(0).locator(".pl__grip").click()
+    rowsel(1).locator(".pl__grip").click(modifiers=["Shift"])
+    c.check(page.locator("#pl-photos li.is-selected").count() == 2, "Maj + clic : plage de 2 lignes sélectionnée")
+    c.check(rowsel(1).locator(".pl__grip").get_attribute("aria-pressed") == "true", "poignée sélectionnée : aria-pressed")
+    n_rows = page.locator("#pl-photos li").count()
+    if n_rows >= 4:
+        sel = [li.get_attribute("data-path") for li in page.locator("#pl-photos li.is-selected").all()]
+        before = [li.get_attribute("data-path") for li in page.locator("#pl-photos li").all()]
+        gb, lb = rowsel(0).locator(".pl__grip").bounding_box(), page.locator("#pl-photos li").last.bounding_box()
+        page.mouse.move(gb["x"] + gb["width"] / 2, gb["y"] + gb["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(gb["x"] + 5, (gb["y"] + lb["y"]) / 2, steps=6)
+        page.mouse.move(gb["x"] + 5, lb["y"] + lb["height"] - 3, steps=6)
+        page.mouse.up()
+        after_drag = [li.get_attribute("data-path") for li in page.locator("#pl-photos li").all()]
+        c.check(after_drag[-2:] == sel and after_drag[:-2] == before[2:], "glisser une ligne sélectionnée : tout le groupe passe en fin de liste")
+        c.check(page.locator("#pl-photos li.is-selected").count() == 2, "la sélection est conservée après le déplacement")
+        page.locator("#pl-photos li").nth(n_rows - 2).locator(".pl__grip").focus()
+        page.keyboard.press("Alt+ArrowUp")
+        moved = [li.get_attribute("data-path") for li in page.locator("#pl-photos li").all()]
+        c.check(moved[-3:-1] == sel and moved[-1] == after_drag[-3], "Alt + ↑ sur une ligne sélectionnée : le groupe monte d'un cran")
+    page.keyboard.press("Escape")
+    c.check(page.locator("#pl-photos li.is-selected").count() == 0, "Échap sur une poignée : sélection effacée")
+    order3 = [li.get_attribute("data-path") for li in page.locator("#pl-photos li").all()]
     # retirer + annuler
     removed = order3[0]
     page.locator("#pl-photos li").first.locator(".pl__remove").click()

@@ -199,6 +199,63 @@
      */
     function makeList(list) {
         var ul = list.ul;
+        // Sélection multiple (Maj + clic : plage, Ctrl/⌘ + clic : une à une). Les éléments sont suivis par identité,
+        // la sélection survit donc aux déplacements ; glisser une ligne sélectionnée déplace toute la sélection.
+        var selected = [];
+        var anchor = null;
+
+        function rowsOf() { return Array.prototype.slice.call(ul.children); }
+        function paint() {
+            var items = list.items();
+            rowsOf().forEach(function (row, i) {
+                var on = selected.indexOf(items[i]) >= 0;
+                row.classList.toggle('is-selected', on);
+                var g = row.querySelector('.pl__grip');
+                if (g) { g.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+            });
+        }
+        function clearSelection(silent) {
+            if (!selected.length) { return; }
+            selected = [];
+            anchor = null;
+            paint();
+            if (!silent) { S.announce(t.pl_sel_none); }
+        }
+        function select(i, event) {
+            var items = list.items();
+            var item = items[i];
+            if (event.shiftKey && anchor !== null && items.indexOf(anchor) >= 0) {
+                var a = items.indexOf(anchor);
+                selected = items.slice(Math.min(a, i), Math.max(a, i) + 1);
+            } else if (event.ctrlKey || event.metaKey || event.shiftKey) {
+                var at = selected.indexOf(item);
+                if (at >= 0) { selected.splice(at, 1); } else { selected.push(item); }
+                anchor = item;
+            }
+            paint();
+            S.announce(fmt(t.pl_sel_count, { n: selected.length }));
+        }
+        function indicesOfSelection() {
+            var items = list.items();
+            return selected.map(function (it) { return items.indexOf(it); }).filter(function (k) { return k >= 0; }).sort(function (x, y) { return x - y; });
+        }
+        // Retire le groupe (indices triés) puis le remet à la position `at` de la liste restante.
+        function regroup(indices, at) {
+            var items = list.items();
+            var group = indices.map(function (k) { return items[k]; });
+            var rest = items.filter(function (it, k) { return indices.indexOf(k) < 0; });
+            rest.splice.apply(rest, [at, 0].concat(group));
+            return rest;
+        }
+        function sameOrder(a, b) { return a.length === b.length && a.every(function (x, k) { return x === b[k]; }); }
+
+        ul.addEventListener('mousedown', function (event) { if (event.shiftKey) { event.preventDefault(); } }); // pas de texte sélectionné
+        ul.addEventListener('click', function (event) {
+            var row = event.target.closest('.pl__row');
+            if (!row || event.target.closest('button, a, input, select, audio, video')) { return; }
+            var i = rowsOf().indexOf(row);
+            if (event.shiftKey || event.ctrlKey || event.metaKey) { select(i, event); } else { clearSelection(); }
+        });
 
         function render(focus) {
             ul.textContent = '';
@@ -212,6 +269,8 @@
                 grip.type = 'button';
                 grip.setAttribute('aria-label', fmt(t.pl_grip, { name: name }));
                 grip.appendChild(S.icon('grip'));
+                grip.setAttribute('aria-pressed', selected.indexOf(item) >= 0 ? 'true' : 'false');
+                if (selected.indexOf(item) >= 0) { li.classList.add('is-selected'); }
                 li.appendChild(grip);
                 li.appendChild(S.el('span', 'pl__num', String(i + 1)));
                 list.build(item, i).forEach(function (node) { li.appendChild(node); });
@@ -252,12 +311,30 @@
                 up.addEventListener('click', function () { if (i > 0) { move(i, i - 1, 'up', up); } });
                 down.addEventListener('click', function () { if (i < items.length - 1) { move(i, i + 1, 'down', down); } });
                 remove.addEventListener('click', function () { removeAt(i); });
-                grip.addEventListener('pointerdown', function (event) { startDrag(event, li, i, grip); });
+                grip.addEventListener('pointerdown', function (event) {
+                    if (event.pointerType === 'mouse' && event.button !== 0) { return; }
+                    if (event.shiftKey || event.ctrlKey || event.metaKey) {
+                        select(i, event);
+                        if (selected.indexOf(item) < 0) { event.preventDefault(); return; } // désélectionnée : pas de glisser
+                    } else if (selected.indexOf(item) < 0) {
+                        clearSelection(true);
+                        anchor = item; // point de départ d'une plage Maj + clic
+                    }
+                    startDrag(event, li, i, grip);
+                });
                 grip.addEventListener('keydown', function (event) {
+                    if ((event.key === ' ' || event.key === 'Enter') && (event.ctrlKey || event.metaKey || event.shiftKey)) { // sélection au clavier
+                        event.preventDefault();
+                        select(i, event);
+                        return;
+                    }
+                    if (event.key === 'Escape' && selected.length) { event.preventDefault(); clearSelection(); return; }
                     if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { // raccourci clavier en plus des boutons
                         event.preventDefault();
-                        var to = i + (event.key === 'ArrowUp' ? -1 : 1);
-                        if (to >= 0 && to < items.length) { move(i, to, event.key === 'ArrowUp' ? 'up' : 'down', null, true); }
+                        var up1 = event.key === 'ArrowUp';
+                        if (selected.indexOf(item) >= 0 && selected.length > 1) { moveGroup(up1 ? -1 : 1, item); return; }
+                        var to = i + (up1 ? -1 : 1);
+                        if (to >= 0 && to < items.length) { move(i, to, up1 ? 'up' : 'down', null, true); }
                     }
                 });
             });
@@ -277,9 +354,23 @@
             S.announce(fmt(dir === 'up' ? t.pl_moved_up : t.pl_moved_down, { name: list.name(item) }));
         }
 
+        // Alt + flèche sur une ligne sélectionnée : toute la sélection monte ou descend d'un cran.
+        function moveGroup(dir, focusItem) {
+            var idx = indicesOfSelection();
+            var before = list.items();
+            var first = idx[0];
+            var at = Math.max(0, Math.min(before.length - idx.length, first + dir));
+            var next = regroup(idx, at);
+            if (sameOrder(next, before)) { return; }
+            list.set(next);
+            render(function (rows) { var k = next.indexOf(focusItem); var g = rows[k] && rows[k].querySelector('.pl__grip'); if (g) { g.focus(); } });
+            S.announce(fmt(t.pl_dragged_many, { n: idx.length }));
+        }
+
         function removeAt(i) {
             var items = list.items().slice();
             var item = items.splice(i, 1)[0];
+            selected = selected.filter(function (it) { return it !== item; });
             list.set(items);
             render(function (rows) {
                 var row = rows[Math.min(i, rows.length - 1)];
@@ -296,22 +387,24 @@
             });
         }
 
-        // Glisser-déposer : la ligne suit le pointeur, un trait indique où elle sera déposée.
+        // Glisser-déposer : la ligne (ou toute la sélection) suit le pointeur, un trait indique où elle sera déposée.
         function startDrag(event, li, from, grip) {
             if (event.pointerType === 'mouse' && event.button !== 0) { return; }
             event.preventDefault();
-            var rows = Array.prototype.slice.call(ul.children);
+            var rows = rowsOf();
+            var indices = selected.indexOf(list.items()[from]) >= 0 ? indicesOfSelection() : [from];
+            var moving = indices.map(function (k) { return rows[k]; });
             var startY = event.clientY;
-            var target = from;
+            var target = indices[0];
             var raf = 0;
             var lastY = event.clientY;
             grip.setPointerCapture(event.pointerId);
-            li.classList.add('is-dragging');
+            moving.forEach(function (r) { r.classList.add('is-dragging'); });
             ul.classList.add('is-sorting');
 
             function mark() {
                 rows.forEach(function (r) { r.classList.remove('ins-before', 'ins-after'); });
-                var others = rows.filter(function (r) { return r !== li; });
+                var others = rows.filter(function (r) { return moving.indexOf(r) < 0; });
                 var index = 0;
                 others.forEach(function (r) {
                     var box = r.getBoundingClientRect();
@@ -323,7 +416,7 @@
                 }
             }
             function frame() {
-                li.style.setProperty('--drag-y', (lastY - startY) + 'px');
+                moving.forEach(function (r) { r.style.setProperty('--drag-y', (lastY - startY) + 'px'); });
                 var edge = 70;
                 if (lastY < edge) { window.scrollBy(0, -14); } else if (lastY > window.innerHeight - edge) { window.scrollBy(0, 14); }
                 mark();
@@ -336,18 +429,17 @@
                 grip.removeEventListener('pointercancel', onCancel);
                 document.removeEventListener('keydown', onKey, true);
                 try { grip.releasePointerCapture(event.pointerId); } catch (e) { /* déjà relâché */ }
-                li.classList.remove('is-dragging');
+                moving.forEach(function (r) { r.classList.remove('is-dragging'); r.style.removeProperty('--drag-y'); });
                 ul.classList.remove('is-sorting');
                 rows.forEach(function (r) { r.classList.remove('ins-before', 'ins-after'); });
-                li.style.removeProperty('--drag-y');
-                if (commit && target !== from) {
-                    var items = list.items().slice();
-                    var item = items.splice(from, 1)[0];
-                    items.splice(target, 0, item);
-                    list.set(items);
-                    render(function (r) { var g = r[target] && r[target].querySelector('.pl__grip'); if (g) { g.focus(); } });
-                    S.announce(fmt(t.pl_dragged, { name: list.name(item) }));
-                }
+                if (!commit) { return; }
+                var before = list.items();
+                var next = regroup(indices, target);
+                if (sameOrder(next, before)) { return; }
+                var dragged = before[from];
+                list.set(next);
+                render(function (r) { var g = r[next.indexOf(dragged)] && r[next.indexOf(dragged)].querySelector('.pl__grip'); if (g) { g.focus(); } });
+                S.announce(indices.length > 1 ? fmt(t.pl_dragged_many, { n: indices.length }) : fmt(t.pl_dragged, { name: list.name(dragged) }));
             }
             function onMove(e) { lastY = e.clientY; }
             function onUp(e) { if (e && typeof e.clientY === 'number') { lastY = e.clientY; } mark(); end(true); }

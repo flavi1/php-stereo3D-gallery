@@ -188,6 +188,7 @@ body.has-selbar .toasts { bottom: 5.5rem; }
     padding: .4rem .6rem .4rem .35rem; background: var(--ui-surface-2); border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
 }
 .pl__row.is-dragging { z-index: 5; transform: translateY(var(--drag-y, 0)); box-shadow: var(--ui-shadow); background: var(--ui-accent-soft); border-color: var(--ui-accent); }
+.pl__row.is-selected { background: var(--ui-accent-soft); border-color: var(--ui-accent); }
 .pl__row.ins-before { box-shadow: 0 -4px 0 -1px var(--ui-accent); }
 .pl__row.ins-after { box-shadow: 0 4px 0 -1px var(--ui-accent); }
 .pl__grip { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.5rem; padding: 0; color: var(--ui-text-2); background: none; border: 0; border-radius: .5rem; cursor: grab; touch-action: none; }
