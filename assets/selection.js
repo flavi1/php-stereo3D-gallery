@@ -143,13 +143,15 @@
         if (!on && at >= 0) { selected.splice(at, 1); }
     }
 
+    function isHidden(box) { var li = box.closest('li'); return !!(li && li.hidden); } // masquée par un filtre
+
     boxes.forEach(function (box, index) {
         box.addEventListener('click', function (event) {
             var path = box.getAttribute('data-path');
             if (event.shiftKey && lastBox >= 0 && lastBox !== index) { // plage entre la dernière case cochée et celle-ci
                 var lo = Math.min(lastBox, index);
                 var hi = Math.max(lastBox, index);
-                for (var i = lo; i <= hi; i++) { setSelected(boxes[i].getAttribute('data-path'), box.checked); }
+                for (var i = lo; i <= hi; i++) { if (!isHidden(boxes[i])) { setSelected(boxes[i].getAttribute('data-path'), box.checked); } } // filtrées : ignorées
             } else {
                 setSelected(path, box.checked);
             }
@@ -159,7 +161,7 @@
         });
     });
     $('sel-all').addEventListener('click', function () {
-        boxes.forEach(function (box) { setSelected(box.getAttribute('data-path'), true); });
+        boxes.forEach(function (box) { if (!isHidden(box)) { setSelected(box.getAttribute('data-path'), true); } }); // seulement les vignettes affichées
         persist();
         sync();
     });
@@ -364,6 +366,7 @@
         if (count) { count.textContent = count.textContent.replace(/\d+/, String(data.photos.length)); }
         persist();
         sync();
+        if (window.S3DFilters) { window.S3DFilters.refresh(); } // renumérote la visionneuse selon les filtres
         var target = focusLi && focusLi.querySelector('a.thumb, button');
         (target || $('h-photos') || document.body).focus && (target || $('h-photos') || document.body).focus();
     }

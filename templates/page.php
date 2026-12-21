@@ -31,6 +31,7 @@ foreach ($modes as $displayMode) {
 <script src="?asset=ui-core.js&amp;v=<?= $assetVersion('ui-core.js') ?>" defer></script>
 <script src="?asset=playlist.js&amp;v=<?= $assetVersion('playlist.js') ?>" defer></script>
 <?php endif; ?>
+<script src="?asset=filters.js&amp;v=<?= $assetVersion('filters.js') ?>" defer></script>
 <script src="?asset=selection.js&amp;v=<?= $assetVersion('selection.js') ?>" defer></script>
 <script src="?asset=lang.js&amp;v=<?= $assetVersion('lang.js') ?>" defer></script>
 </head>
@@ -203,6 +204,7 @@ foreach ($modes as $displayMode) {
                 </ul>
             <?php endforeach; ?>
             </div>
+            <p id="filter-empty" class="notice" role="status" hidden><?= $e($t['filter_empty']) ?></p>
         <?php endif; ?>
     </section>
 </main>
@@ -220,6 +222,28 @@ foreach ($modes as $displayMode) {
             <button type="submit" class="btn"><?= $e($t['show_period']) ?></button>
         </fieldset>
     </form>
+
+    <?php if ($photos !== [] && !($isEditor && $slideshow !== null)) : ?>
+        <section class="side__section" id="filters-box" aria-labelledby="flt-title" hidden>
+            <h3 id="flt-title"><?= $e($t['filter_title']) ?></h3>
+            <fieldset>
+                <legend><?= $e($t['filter_kind']) ?></legend>
+                <ul class="filters">
+                    <li><label><input type="checkbox" data-filter="kind" value="image" checked> <?= $e($t['filter_photos']) ?> <span class="count" data-count="image"></span></label></li>
+                    <li><label><input type="checkbox" data-filter="kind" value="video" checked> <?= $e($t['filter_videos']) ?> <span class="count" data-count="video"></span></label></li>
+                </ul>
+            </fieldset>
+            <fieldset>
+                <legend><?= $e($t['filter_dim']) ?></legend>
+                <ul class="filters">
+                    <li><label><input type="checkbox" data-filter="dim" value="2d" checked> <?= $e($t['filter_2d']) ?> <span class="count" data-count="2d"></span></label></li>
+                    <li><label><input type="checkbox" data-filter="dim" value="3d" checked> <?= $e($t['filter_3d']) ?> <span class="count" data-count="3d"></span></label></li>
+                </ul>
+            </fieldset>
+            <p id="filter-status" class="sr-only" role="status"></p>
+            <button type="button" id="filter-reset" class="btn" hidden><?= $e($t['filter_reset']) ?></button>
+        </section>
+    <?php endif; ?>
 
     <?php if ($mode === 'range' && $days !== []) : ?>
         <form method="get" action="" class="side__section" id="days-form">
