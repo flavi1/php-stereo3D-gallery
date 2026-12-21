@@ -169,6 +169,18 @@
         summary();
     });
 
+    // Vidéos dont le serveur n'a pas pu lire la durée : on la demande au navigateur, puis on recalcule.
+    var measuring = false;
+    function measureMovies() {
+        if (measuring || !window.S3DDuration) { return; }
+        var unknown = photos.filter(function (p) { return p.kind === 'video' && !(p.duration > 0) && !p.durationTried; });
+        if (!unknown.length) { return; }
+        measuring = true;
+        Promise.all(unknown.map(function (p) {
+            return window.S3DDuration.measure(p.url).then(function (d) { p.durationTried = true; if (d > 0) { p.duration = d; } });
+        })).then(function () { measuring = false; summary(); photoList.render(); });
+    }
+
     function summary() {
         var n = photos.length;
         var total = audioTotal();
@@ -181,9 +193,11 @@
             text = tracks.length === 0 ? t.pl_auto_needs_audio
                 : (total > 0 && n > 0 && stills > 0 ? fmt(t.pl_auto_summary, { n: n, d: clock(total), s: each.toString() }) : fmt(t.pl_count, { n: n }));
         } else {
-            text = fmt(t.pl_summary, { n: n, d: clock(n * interval), s: interval });
+            // Les photos durent « interval » secondes ; une vidéo est lue en entier.
+            text = fmt(t.pl_summary, { n: n, d: clock(stills * interval + movies), s: interval });
         }
         $('pl-summary').textContent = text;
+        measureMovies();
         $('pl-count-photos').textContent = '(' + n + ')';
         $('pl-count-audio').textContent = '(' + tracks.length + ')';
         $('pl-photos-empty').hidden = n > 0;
@@ -470,7 +484,7 @@
             img.decoding = 'async';
             open.appendChild(img);
         } else {
-            open.appendChild(S.icon('play'));
+            open.appendChild(S.icon('video-play'));
         }
         open.addEventListener('click', function () {
             if (window.Stereo3DViewer) { window.Stereo3DViewer.open(photos.indexOf(photo), false); }

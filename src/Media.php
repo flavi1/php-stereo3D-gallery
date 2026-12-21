@@ -78,7 +78,7 @@ final class Media
     {
         $bin = self::binary('ffprobe');
         if ($bin === null) {
-            return null;
+            return self::probeMp4($file); // pas de ffprobe : durée et dimensions lues dans le fichier MP4 / MOV lui-même
         }
         $out = self::run([
             $bin, '-v', 'error', '-select_streams', 'v:0',
@@ -98,6 +98,139 @@ final class Media
         }
         [$w, $h] = abs($rotation) % 180 === 90 ? [(int) $stream['height'], (int) $stream['width']] : [(int) $stream['width'], (int) $stream['height']];
         return ['kind' => 'video', 'w' => $w, 'h' => $h, 'duration' => (float) ($json['format']['duration'] ?? 0)];
+    }
+
+    /**
+     * Durée et dimensions d'un MP4 / MOV lues dans la boîte `moov` (sans ffprobe). Null pour un autre conteneur ou un fichier illisible.
+     *
+     * @return array{kind: string, w: int, h: int, duration: float}|null
+     */
+    public static function probeMp4(string $file): ?array
+    {
+        if (!in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), ['mp4', 'm4v', 'mov'], true)) {
+            return null;
+        }
+        $fh = @fopen($file, 'rb');
+        if ($fh === false) {
+            return null;
+        }
+        try {
+            $size = (int) filesize($file);
+            $pos = 0;
+            while ($pos + 8 <= $size) {
+                fseek($fh, $pos);
+                $head = (string) fread($fh, 16);
+                if (strlen($head) < 8) {
+                    break;
+                }
+                $len = (int) unpack('N', substr($head, 0, 4))[1];
+                $type = substr($head, 4, 4);
+                $hdr = 8;
+                if ($len === 1 && strlen($head) >= 16) {
+                    $len = (int) unpack('J', substr($head, 8, 8))[1];
+                    $hdr = 16;
+                } elseif ($len === 0) {
+                    $len = $size - $pos;
+                }
+                if ($len < $hdr) {
+                    break;
+                }
+                if ($type === 'moov') {
+                    if ($len - $hdr > 16 * 1024 * 1024) { // index anormalement gros : on ne le charge pas
+                        return null;
+                    }
+                    fseek($fh, $pos + $hdr);
+                    return self::parseMoov((string) fread($fh, $len - $hdr));
+                }
+                $pos += $len;
+            }
+        } finally {
+            fclose($fh);
+        }
+        return null;
+    }
+
+    /** @return list<array{0: string, 1: string}> boîtes MP4 filles : [type, contenu] */
+    private static function boxes(string $data): array
+    {
+        $out = [];
+        $p = 0;
+        $n = strlen($data);
+        while ($p + 8 <= $n) {
+            $len = (int) unpack('N', substr($data, $p, 4))[1];
+            $type = substr($data, $p + 4, 4);
+            $hdr = 8;
+            if ($len === 1) {
+                if ($p + 16 > $n) {
+                    break;
+                }
+                $len = (int) unpack('J', substr($data, $p + 8, 8))[1];
+                $hdr = 16;
+            } elseif ($len === 0) {
+                $len = $n - $p;
+            }
+            if ($len < $hdr || $p + $len > $n) {
+                break;
+            }
+            $out[] = [$type, substr($data, $p + $hdr, $len - $hdr)];
+            $p += $len;
+        }
+        return $out;
+    }
+
+    /** @return array{kind: string, w: int, h: int, duration: float}|null */
+    private static function parseMoov(string $moov): ?array
+    {
+        $duration = 0.0;
+        $w = $h = 0;
+        foreach (self::boxes($moov) as [$type, $body]) {
+            if ($type === 'mvhd' && strlen($body) >= 28) {
+                if (ord($body[0]) === 1) {
+                    $scale = (int) unpack('N', substr($body, 20, 4))[1];
+                    $dur = (int) unpack('J', substr($body, 24, 8))[1];
+                } else {
+                    $scale = (int) unpack('N', substr($body, 12, 4))[1];
+                    $dur = (int) unpack('N', substr($body, 16, 4))[1];
+                }
+                $duration = $scale > 0 ? $dur / $scale : 0.0;
+            } elseif ($type === 'trak' && $w === 0) {
+                $track = self::parseTrak($body);
+                if ($track !== null) {
+                    [$w, $h] = $track;
+                }
+            }
+        }
+        return $w > 0 && $h > 0 ? ['kind' => 'video', 'w' => $w, 'h' => $h, 'duration' => $duration] : null;
+    }
+
+    /** @return array{0: int, 1: int}|null largeur et hauteur affichées (rotation comprise) d'une piste vidéo */
+    private static function parseTrak(string $trak): ?array
+    {
+        $isVideo = false;
+        $tkhd = null;
+        foreach (self::boxes($trak) as [$type, $body]) {
+            if ($type === 'tkhd') {
+                $tkhd = $body;
+            } elseif ($type === 'mdia') {
+                foreach (self::boxes($body) as [$sub, $content]) {
+                    if ($sub === 'hdlr' && substr($content, 8, 4) === 'vide') {
+                        $isVideo = true;
+                    }
+                }
+            }
+        }
+        if (!$isVideo || $tkhd === null || $tkhd === '') {
+            return null;
+        }
+        $matrix = ord($tkhd[0]) === 1 ? 52 : 40;
+        if (strlen($tkhd) < $matrix + 44) {
+            return null;
+        }
+        $w = (int) unpack('N', substr($tkhd, $matrix + 36, 4))[1] >> 16;
+        $h = (int) unpack('N', substr($tkhd, $matrix + 40, 4))[1] >> 16;
+        $a = (int) unpack('N', substr($tkhd, $matrix, 4))[1];
+        $b = (int) unpack('N', substr($tkhd, $matrix + 4, 4))[1];
+        return $a === 0 && $b !== 0 ? [$h, $w] : [$w, $h]; // quart de tour : largeur et hauteur échangées
     }
 
     /** Chemin d'un programme du PATH (ou de l'option STEREO3D_FFMPEG_DIR), null s'il est absent. */

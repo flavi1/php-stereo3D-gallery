@@ -161,6 +161,7 @@ html.has-viewer { overflow: hidden; }
     background: rgba(0, 0, 0, .55); color: #fff; font-size: 2.4rem; line-height: 1; padding: 0 0 0 .35rem;
     display: grid; place-items: center; cursor: pointer;
 }
+.viewer__bigplay .ic { width: 2.8rem; height: 2.8rem; stroke-width: 1.6; margin-left: -.35rem; }
 .viewer__bigplay[hidden] { display: none; }
 
 .viewer__loading { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
@@ -328,7 +329,7 @@ html.has-viewer { overflow: hidden; }
 a.btn { text-decoration: none; display: inline-block; }
 @media (forced-colors: active) { .pick__box { background: Canvas; border-color: CanvasText; } .pick input:checked + .pick__box { background: Highlight; } }
 .code { background: color-mix(in srgb, currentColor 8%, transparent); padding: .5rem .75rem; border-radius: .3rem; overflow: auto; white-space: pre; }
-.badge--video { top: auto; bottom: .4rem; left: .4rem; right: auto; }
+.badge--video { display: inline-flex; align-items: center; gap: .3rem; top: auto; bottom: .4rem; left: .4rem; right: auto; }
 .vid { display: block; width: 100%; height: 100%; object-fit: fill; background: #000; }
 .viewer__seek { flex: 1 1 8rem; min-width: 6rem; max-width: 24rem; }
 .viewer__time { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -355,3 +356,6 @@ a.btn { text-decoration: none; display: inline-block; }
 body.has-selbar .totop { bottom: 5.5rem; }
 @media (max-width: 40rem) { body.has-selbar .totop { bottom: 8rem; } }
 @media (forced-colors: active) { .totop { border-color: CanvasText; } }
+
+.badge--video .ic { width: 1.1em; height: 1.1em; }
+.badge__time:empty { display: none; }

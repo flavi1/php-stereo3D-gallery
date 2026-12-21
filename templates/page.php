@@ -26,6 +26,7 @@ foreach ($modes as $displayMode) {
 <link rel="stylesheet" href="?asset=viewer.css&amp;v=<?= $assetVersion('viewer.css') ?>">
 <link rel="stylesheet" href="?asset=ui.css&amp;v=<?= $assetVersion('ui.css') ?>">
 <script src="?asset=stereo-layout.js&amp;v=<?= $assetVersion('stereo-layout.js') ?>" defer></script>
+<script src="?asset=duration.js&amp;v=<?= $assetVersion('duration.js') ?>" defer></script>
 <script src="?asset=viewer.js&amp;v=<?= $assetVersion('viewer.js') ?>" defer></script>
 <?php if ($isEditor) : ?>
 <script src="?asset=ui-core.js&amp;v=<?= $assetVersion('ui-core.js') ?>" defer></script>
@@ -50,6 +51,8 @@ foreach ($modes as $displayMode) {
 <symbol id="i-playlist-add" viewBox="0 0 24 24"><path d="M19 8h-14"/><path d="M5 12h9"/><path d="M11 16h-6"/><path d="M15 16h6"/><path d="M18 13v6"/></symbol>
 <symbol id="i-playlist-x" viewBox="0 0 24 24"><path d="M19 8h-14"/><path d="M5 12h14"/><path d="M5 16h6"/><path d="M16 16l4 4"/><path d="M20 16l-4 4"/></symbol>
 <symbol id="i-playlist" viewBox="0 0 24 24"><path d="M14 17v-13h4"/><path d="M3 6h7"/><path d="M3 10h7"/><path d="M3 14h4"/><path d="M14 17m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/></symbol>
+<symbol id="i-video-play" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5 -2.5z"/></symbol>
+<symbol id="i-video-pause" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5"/><path d="M14 9.5v5"/></symbol>
 <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6 -6l6 6"/></symbol>
 <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"/></symbol>
 <symbol id="i-grip" viewBox="0 0 24 24"><path d="M9 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M9 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M9 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M15 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M15 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M15 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></symbol>
@@ -195,7 +198,7 @@ foreach ($modes as $displayMode) {
                                      alt="<?= $e($photo['alt']) ?>" loading="lazy" decoding="async">
                                 <?php endif; ?>
                                 <?php if ($photo['stereo']) : ?><span class="badge" aria-hidden="true"><?= $e($t['badge_3d']) ?></span><?php endif; ?>
-                                <?php if ($photo['kind'] === 'video') : ?><span class="badge badge--video" aria-hidden="true">▶<?= $photo['duration'] > 0 ? ' ' . intdiv($photo['duration'], 60) . ':' . sprintf('%02d', $photo['duration'] % 60) : '' ?></span><?php endif; ?>
+                                <?php if ($photo['kind'] === 'video') : ?><span class="badge badge--video" aria-hidden="true"><svg class="ic" focusable="false"><use href="#i-video-play"/></svg><span class="badge__time"><?= $photo['duration'] > 0 ? intdiv($photo['duration'], 60) . ':' . sprintf('%02d', $photo['duration'] % 60) : '' ?></span></span><?php endif; ?>
                             </a>
                             <?php if ($isEditor) : ?>
                                 <label class="pick"><input type="checkbox" data-path="<?= $e($photo['path']) ?>">
@@ -348,7 +351,7 @@ foreach ($modes as $displayMode) {
                 <title id="viewer-alt"></title>
             </svg>
             <p id="viewer-error" class="viewer__error" hidden></p>
-            <button type="button" id="viewer-bigplay" class="viewer__bigplay" tabindex="-1" aria-hidden="true" hidden><span aria-hidden="true">▶</span></button>
+            <button type="button" id="viewer-bigplay" class="viewer__bigplay" tabindex="-1" aria-hidden="true" hidden><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-video-play"/></svg></button>
             <div id="viewer-loading" class="viewer__loading" role="status" hidden><span class="viewer__spinner" aria-hidden="true"></span><span class="sr-only"><?= $e($t['loading']) ?></span></div>
         </div>
 
@@ -381,7 +384,7 @@ foreach ($modes as $displayMode) {
             <button type="button" id="viewer-prev" class="btn btn--icon" aria-label="<?= $e($t['prev']) ?>"><span aria-hidden="true">‹</span></button>
             <button type="button" id="viewer-play" class="btn btn--icon" aria-label="<?= $e($t['play']) ?>" data-pause="<?= $e($t['pause']) ?>"><span aria-hidden="true" id="viewer-play-icon">▶</span></button>
             <button type="button" id="viewer-next" class="btn btn--icon" aria-label="<?= $e($t['next']) ?>"><span aria-hidden="true">›</span></button>
-            <button type="button" id="viewer-vplay" class="btn btn--icon" hidden aria-label="<?= $e($t['js.video_play']) ?>" data-play="<?= $e($t['js.video_play']) ?>" data-pause="<?= $e($t['js.video_pause']) ?>"><span aria-hidden="true" id="viewer-vplay-icon">▶</span></button>
+            <button type="button" id="viewer-vplay" class="btn btn--icon" hidden aria-label="<?= $e($t['js.video_play']) ?>" data-play="<?= $e($t['js.video_play']) ?>" data-pause="<?= $e($t['js.video_pause']) ?>"><span aria-hidden="true" id="viewer-vplay-icon"><svg class="ic" focusable="false"><use href="#i-video-play"/></svg></span></button>
             <input type="range" id="viewer-seek" class="viewer__seek" min="0" max="1000" value="0" hidden aria-label="<?= $e($t['js.video_seek']) ?>">
             <span id="viewer-time" class="viewer__time" hidden></span>
             <span class="viewer__speed">

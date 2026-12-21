@@ -166,7 +166,11 @@
 
     function computeAuto() {
         if (!auto.on || !tracks.length || !photos.length) { auto.seconds = 0; return Promise.resolve(); }
-        return Promise.all(tracks.map(measureTrack)).then(function (durations) {
+        var unknown = photos.filter(function (p) { return p.kind === 'video' && !(p.duration > 0); });
+        var movies0 = window.S3DDuration ? Promise.all(unknown.map(function (p) {
+            return window.S3DDuration.measure(p.url).then(function (d) { if (d > 0) { p.duration = d; } });
+        })) : Promise.resolve();
+        return movies0.then(function () { return Promise.all(tracks.map(measureTrack)); }).then(function (durations) {
             var total = durations.reduce(function (sum, d) { return sum + (isFinite(d) ? d : 0); }, 0);
             // Les vidéos sont lues jusqu'au bout : leur durée est retirée de l'audio, le reste est réparti sur les photos fixes.
             var movies = 0;
@@ -302,6 +306,9 @@
         video.addEventListener('timeupdate', function () {
             if (video === videoState.master) { videoState.time = video.currentTime; updateVideoUI(); }
         });
+        // La durée est connue dès les métadonnées : elle s'affiche avant la lecture (et sert aux estimations).
+        video.addEventListener('loadedmetadata', function () { onVideoDuration(video); });
+        video.addEventListener('durationchange', function () { onVideoDuration(video); });
         video.addEventListener('ended', function () { if (video === videoState.master) { onVideoEnded(); } });
         video.addEventListener('error', function () { // vidéo illisible : le diaporama passe à la suite
             if (video === videoState.master && state.playing) {
@@ -500,7 +507,8 @@
         var dur = movieDuration();
         var text = fmtTime(videoState.time) + ' / ' + fmtTime(dur);
         el.vplay.setAttribute('aria-label', videoState.playing ? el.vplay.getAttribute('data-pause') : el.vplay.getAttribute('data-play'));
-        el.vplayIcon.textContent = videoState.playing ? '❚❚' : '▶';
+        var vuse = el.vplayIcon.querySelector('use');
+        if (vuse) { vuse.setAttribute('href', videoState.playing ? '#i-video-pause' : '#i-video-play'); }
         if (document.activeElement !== el.seek) { el.seek.value = dur ? Math.round(videoState.time / dur * 1000) : 0; }
         el.seek.setAttribute('aria-valuetext', text);
         el.vtime.textContent = text;
@@ -596,6 +604,13 @@
 
     function toggleVideo() {
         if (videoState.playing) { pauseVideo(); } else { playVideo(); }
+    }
+
+    function onVideoDuration(video) {
+        if (video !== videoState.master || !isFinite(video.duration) || video.duration <= 0) { return; }
+        var cur = state.current && state.current.photo;
+        if (cur && cur.kind === 'video' && !(cur.duration > 0)) { cur.duration = video.duration; }
+        updateVideoUI();
     }
 
     function onVideoEnded() {
@@ -925,6 +940,7 @@
     function advance() {
         if (!state.loop && state.index >= photos.length - 1) {
             setPlaying(false, false);
+            if (audio && trackIndex !== 0) { trackIndex = 0; audio.src = tracks[0]; } // prochaine lecture : musique depuis le début
             say(el.status, t.slideshow_end);
             return;
         }
@@ -984,6 +1000,9 @@
             audio = new Audio();
             audio.preload = 'none';
             audio.addEventListener('ended', function () {
+                // Vitesse fixe : la liste recommence tant que le diaporama dure (indéfiniment si « en boucle »).
+                // Vitesse synchronisée avec l'audio : le diaporama dure exactement la liste, sans boucle on s'arrête avec elle.
+                if (trackIndex === tracks.length - 1 && auto.on && auto.seconds > 0 && !state.loop) { return; }
                 trackIndex = (trackIndex + 1) % tracks.length;
                 audio.src = tracks[trackIndex];
                 if (!muted && state.playing) { audio.play().catch(function () { /* lecture refusée */ }); }

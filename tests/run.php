@@ -497,6 +497,30 @@ removeTree($mcache);
 // ---------------------------------------------------------------------------
 section('Vidéos : renseignements, index SQLite, vignettes, plages d’octets');
 $ffmpeg = Media::binary('ffmpeg');
+// Lecture d'un MP4 sans ffprobe : durée et dimensions tirées de la boîte moov.
+section('Vidéo MP4 : durée sans ffprobe');
+$box = static fn (string $type, string $body): string => pack('N', 8 + strlen($body)) . $type . $body;
+$mvhd = $box('mvhd', "\0\0\0\0" . pack('N', 0) . pack('N', 0) . pack('N', 1000) . pack('N', 12500) . str_repeat("\0", 80));
+$tkhdBody = "\0\0\0\7" . pack('N', 0) . pack('N', 0) . pack('N', 1) . pack('N', 0) . pack('N', 12500) . str_repeat("\0", 8) . str_repeat("\0", 8)
+    . pack('N', 0x10000) . pack('N', 0) . pack('N', 0) . pack('N', 0) . pack('N', 0x10000) . pack('N', 0) . pack('N', 0) . pack('N', 0) . pack('N', 0x40000000)
+    . pack('N', 1280 << 16) . pack('N', 720 << 16);
+$hdlr = $box('hdlr', "\0\0\0\0" . "\0\0\0\0" . 'vide' . str_repeat("\0", 13));
+$trak = $box('trak', $box('tkhd', $tkhdBody) . $box('mdia', $hdlr));
+$mp4 = $box('ftyp', 'isom' . "\0\0\0\0" . 'isom') . $box('mdat', str_repeat("\1", 64)) . $box('moov', $mvhd . $trak);
+@mkdir("$root/mp4", 0775, true);
+file_put_contents("$root/mp4/clip.mp4", $mp4);
+$mp = Media::probeMp4("$root/mp4/clip.mp4");
+same([1280, 720], [$mp['w'] ?? 0, $mp['h'] ?? 0], 'MP4 : dimensions lues dans moov (moov en fin de fichier)');
+check($mp !== null && abs($mp['duration'] - 12.5) < 0.001, 'MP4 : durée 12,5 s');
+// piste tournée d'un quart de tour : largeur et hauteur échangées
+$rot = str_replace(pack('N', 0x10000) . pack('N', 0) . pack('N', 0) . pack('N', 0) . pack('N', 0x10000), pack('N', 0) . pack('N', 0x10000) . pack('N', 0) . pack('N', 0xFFFF0000) . pack('N', 0), $mp4);
+file_put_contents("$root/mp4/rot.mp4", $rot);
+$mr = Media::probeMp4("$root/mp4/rot.mp4");
+same([720, 1280], [$mr['w'] ?? 0, $mr['h'] ?? 0], 'MP4 tourné de 90° : dimensions échangées');
+same(null, Media::probeMp4("$root/mp4/absent.mp4"), 'MP4 absent : null');
+file_put_contents("$root/mp4/bad.mp4", 'pas une vidéo');
+same(null, Media::probeMp4("$root/mp4/bad.mp4"), 'MP4 illisible : null');
+
 if ($ffmpeg === null || Media::binary('ffprobe') === null) {
     echo "  (ffmpeg / ffprobe absents : tests vidéo ignorés)\n";
 } else {
@@ -691,7 +715,7 @@ makeImage("$root/evil/</script><script>alert(2)</script>.png", 40, 20, 'png');
 $r = App::respond(['dir' => 'evil'], $server, $root, $opts);
 same(200, $r->status, 'dossier hostile servi');
 check(!str_contains($r->body, '<img src=x') && !str_contains($r->body, '<script>alert'), 'aucune balise injectée dans le HTML');
-check(substr_count($r->body, '</script>') === 7, 'le JSON embarqué ne peut pas fermer la balise <script>');
+check(substr_count($r->body, '</script>') === 8, 'le JSON embarqué ne peut pas fermer la balise <script>');
 preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', $r->body, $m);
 check(is_array(json_decode($m[1], true)), 'JSON embarqué valide malgré les noms hostiles');
 

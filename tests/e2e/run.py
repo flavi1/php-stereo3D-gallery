@@ -702,7 +702,7 @@ def run_checks(page, c: Checker, args, base: str) -> None:
         "n'importe quoi",
     ])
     page.set_input_files("#settings-import-file", bad)
-    page.wait_for_function("document.getElementById('settings-message').textContent !== ''")
+    page.wait_for_function("() => document.getElementById('settings-message').textContent !== ''")
     c.check("1 réglage" in page.inner_text("#settings-message"), f"import : un seul réglage valide retenu ({page.inner_text('#settings-message')})")
     page.select_option("#settings-mode", "ana-gm")
     opts = page.eval_on_selector_all("#settings-profile option", "o => o.map(x => x.textContent)")
@@ -1236,6 +1236,16 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     page.wait_for_function("() => [...document.images].every(i => i.complete)")
     c.check(page.locator("a.thumb").count() == 2 and page.locator(".badge--video").count() == 2, "deux vidéos listées avec leur badge")
     c.check("0:02" in page.inner_text(".badge--video").replace("\n", ""), "durée affichée sur la vignette")
+    # serveur sans durée (pas de ffprobe) : le navigateur la lit dans les métadonnées
+    nodur = ctx.new_page()
+    def strip(route):
+        r = route.fetch()
+        route.fulfill(response=r, body=r.text().replace('<span class="badge__time">0:02</span>', '<span class="badge__time"></span>'))
+    nodur.route("**/?dir=2026/12/02", strip)
+    nodur.goto(f"{base}?dir=2026/12/02")
+    nodur.wait_for_function("() => [...document.querySelectorAll('.badge__time')].every(s => /^0:0[1-3]$/.test(s.textContent))", timeout=15000)
+    c.check(True, "durée des vignettes lue dans le navigateur quand le serveur ne la donne pas")
+    nodur.close()
     c.check(page.evaluate("() => [...document.images].every(i => i.naturalWidth > 0)"), "vignettes générées et affichées")
     c.check(page.get_attribute("a.thumb >> nth=0", "href").endswith("09_00_00.webm"), "le lien de la vignette pointe la vidéo")
 
@@ -1252,6 +1262,8 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     c.check(vs[0]["src"] and not vs[1]["src"], "2D : l'autre œil ne charge rien")
     c.check(page.is_visible("#viewer-vplay") and page.is_visible("#viewer-seek") and page.is_visible("#viewer-time"), "contrôles vidéo visibles")
     c.check(vs[0]["paused"] and "0:00" in page.inner_text("#viewer-time"), "la vidéo démarre en pause")
+    c.check("0:00 / 0:0" in page.inner_text("#viewer-time") and "/ 0:00" not in page.inner_text("#viewer-time"), f"durée affichée avant la lecture ({page.inner_text('#viewer-time')})")
+    c.check(page.locator("#viewer-bigplay use").get_attribute("href") == "#i-video-play" and page.locator("#viewer-vplay use").get_attribute("href") == "#i-video-play", "icône « vidéo » (distincte de la lecture du diaporama)")
     c.check(page.is_visible("#viewer-bigplay"), "vidéo à l'arrêt : symbole lecture au centre")
     tap = "() => { const st = document.getElementById('viewer-stage'); ['pointerdown', 'pointerup'].forEach(t => st.dispatchEvent(new PointerEvent(t, {pointerType: 'touch', isPrimary: true, clientX: 200, clientY: 200, bubbles: true}))); }"
     page.evaluate(tap)

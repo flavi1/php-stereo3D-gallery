@@ -29,6 +29,32 @@
         if (sticky) { ro.observe(sticky); }
     }
 
+    // Durée sur les vignettes de vidéo : le serveur la donne s'il le peut, sinon on la lit dans les métadonnées (à l'approche de l'écran).
+    (function () {
+        var holder = document.getElementById('gallery-data');
+        var data = null;
+        try { data = holder ? JSON.parse(holder.textContent) : null; } catch (e) { data = null; }
+        if (!data || !window.S3DDuration) { return; }
+        var empty = Array.prototype.filter.call(document.querySelectorAll('a.thumb[data-index]'), function (a) {
+            var time = a.querySelector('.badge--video .badge__time');
+            return time && !time.textContent;
+        });
+        if (!empty.length) { return; }
+        function fill(a) {
+            var photo = data.photos[parseInt(a.getAttribute('data-index'), 10)];
+            var time = a.querySelector('.badge__time');
+            if (!photo || !time) { return; }
+            window.S3DDuration.measure(photo.url).then(function (d) {
+                if (d > 0) { var sec = Math.round(d); time.textContent = Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2); }
+            });
+        }
+        if (typeof IntersectionObserver !== 'function') { empty.forEach(fill); return; }
+        var io = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) { if (entry.isIntersecting) { io.unobserve(entry.target); fill(entry.target); } });
+        }, { rootMargin: '300px' });
+        empty.forEach(function (a) { io.observe(a); });
+    })();
+
     if (!top) { return; }
     var shown = false;
     function update() {
