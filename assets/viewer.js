@@ -125,12 +125,8 @@
 
     function savePrefs() {
         try {
-            var mode = state.mode;
-            if (state.modeFromUrl) { // mode imposé par « ?viewmode= » : on garde celui que l'utilisateur avait enregistré
-                mode = (JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')).mode;
-            }
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                mode: mode, swap: state.swap, renderer: state.renderer, converge: state.converge, intervalIndex: state.intervalIndex,
+                mode: state.mode, swap: state.swap, renderer: state.renderer, converge: state.converge, intervalIndex: state.intervalIndex,
                 profile: state.profile, profileCanvas: state.profileCanvas
             }));
         } catch (e) { /* ignoré */ }
@@ -958,7 +954,30 @@
     var muted = false;
     try { muted = localStorage.getItem(STORAGE_KEY + '-muted') === '1'; } catch (e) { /* ignoré */ }
 
+    // Veille : tant qu'un diaporama ou une vidéo est en lecture, l'écran reste allumé (API Screen Wake Lock, si le
+    // navigateur la propose). Le système la libère quand l'onglet est masqué : on la reprend au retour.
+    var wakeLock = null;
+    function syncWakeLock() {
+        if (!('wakeLock' in navigator)) { return; }
+        var wanted = isOpen() && (state.playing || videoState.playing) && !document.hidden;
+        if (wanted && !wakeLock) {
+            wakeLock = true; // évite deux demandes simultanées
+            navigator.wakeLock.request('screen').then(function (lock) {
+                if (wakeLock === true) {
+                    wakeLock = lock;
+                    lock.addEventListener('release', function () { if (wakeLock === lock) { wakeLock = null; } });
+                } else { lock.release(); } // la lecture s'est arrêtée entre-temps
+            }, function () { wakeLock = null; /* refusé (économie d'énergie…) : sans conséquence */ });
+        } else if (!wanted && wakeLock) {
+            var lock = wakeLock;
+            wakeLock = null;
+            if (lock !== true) { lock.release().catch(function () { /* déjà libérée */ }); }
+        }
+    }
+    document.addEventListener('visibilitychange', syncWakeLock);
+
     function syncMusic() {
+        syncWakeLock();
         if (!tracks.length) { return; }
         var wanted = (state.playing || videoState.playing) && !muted && isOpen(); // la musique continue pendant une vidéo (muette)
         if (!audio) {
@@ -1033,7 +1052,6 @@
 
     function setMode(mode, announce) {
         state.mode = mode;
-        if (announce) { state.modeFromUrl = false; } // choix explicite de l'utilisateur : il devient la préférence
         el.mode.value = mode;
         el.dlFormat.value = mode; // le téléchargement suit l'affichage tant qu'on n'a pas choisi un autre format
         describeDownload();
@@ -1563,7 +1581,7 @@
         if (started) { return; }
         started = true;
         loadPrefs();
-        if (data.viewmode && modeLabels[data.viewmode]) { state.mode = data.viewmode; state.modeFromUrl = true; } // « ?viewmode=… » : pour cette page, sans toucher aux préférences enregistrées
+        if (data.viewmode && modeLabels[data.viewmode]) { state.mode = data.viewmode; savePrefs(); } // « ?viewmode=… » : devient le réglage enregistré
         state.loop = !(data.slideshow && data.slideshow.loop === false);
         el.loop.checked = state.loop;
         if (data.slideshow && data.slideshow.interval === 0 && data.music && data.music.length) {

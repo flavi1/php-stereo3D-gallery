@@ -32,7 +32,7 @@ La disposition stéréo est lue dans le nom du fichier, comme Kodi/Emby : un mot
 
 Le bouton **Réglages** ouvre une boîte avec le mode d'affichage, « Inverser les yeux » (pour les paires croisées) et, pour les anaglyphes, le réglage des couleurs. Les choix sont mémorisés dans le navigateur.
 
-**Mode d'affichage par l'adresse.** `?viewmode=<mode>` choisit le mode à l'ouverture de la visionneuse, pour cette page seulement (les préférences enregistrées ne sont pas modifiées) : `2d`, `sbs`, `tab`, `parallel`, `ana-rc` (rouge/cyan), `ana-gm` (vert/magenta), `ana-ab` (ambre/bleu). Exemple : `https://exemple.org/?viewmode=ana-rc` ; il se combine aux autres paramètres (`?dir=2026/12/02&viewmode=ana-rc`, `?show=mon-diaporama&viewmode=ana-rc`). Un identifiant inconnu est ignoré.
+**Mode d'affichage par l'adresse.** `?viewmode=<mode>` choisit le mode à l'ouverture de la visionneuse, et devient le réglage enregistré pour cet utilisateur (dans son navigateur) : `2d`, `sbs`, `tab`, `parallel`, `ana-rc` (rouge/cyan), `ana-gm` (vert/magenta), `ana-ab` (ambre/bleu). Exemple : `https://exemple.org/?viewmode=ana-rc` ; il se combine aux autres paramètres (`?dir=2026/12/02&viewmode=ana-rc`, `?show=mon-diaporama&viewmode=ana-rc`). Un identifiant inconnu est ignoré.
 
 **Téléphone et tablette.** Un toucher bref sur l'image masque les contrôles (comme un clic), le suivant les ramène ; un balayage horizontal change de photo (gauche : suivante, droite : précédente ; une secousse rapide suffit). Le glisser fonctionne aussi à la souris sur l'image. En paysage, la visionneuse passe en plein écran, en portrait elle en sort (comme une vidéo YouTube) ; si le navigateur refuse le plein écran sans geste de l'utilisateur, il est lancé au toucher suivant. Une vidéo à l'arrêt porte un grand symbole ▶ au centre pour la distinguer d'une image.
 
@@ -91,6 +91,8 @@ La photo entière est dessinée une fois, un seul filtre SVG décale la vue droi
   ```
 
   Ni mode d'affichage ni format stéréo : la personne qui lit choisit 2D, 3D ou anaglyphe, et le format de chaque photo est détecté à partir de son nom. Les chemins sont relatifs, sans `..` ni segment caché ; les photos disparues sont ignorées à la lecture.
+- **Liste visible de tous.** Les diaporamas enregistrés sont listés dans le panneau latéral pour les visiteurs aussi (liens seulement) ; copier le lien, dupliquer et supprimer restent réservés à l'éditeur.
+- **Écran allumé.** Pendant la lecture d'un diaporama ou d'une vidéo, la visionneuse demande au navigateur de ne pas mettre l'écran en veille (API Screen Wake Lock, quand le navigateur la propose ; en HTTPS ou en local). Le verrou est rendu à la pause et à la fermeture.
 - **Lecture en boucle.** Case cochée par défaut (`"loop": true`) ; décochée, le diaporama s'arrête sur la dernière photo au lieu de recommencer (changer de photo à la main reste possible, et boucle). La case est dans l'éditeur du diaporama et dans la boîte « Créer un diaporama » ; le *Réglage* de la visionneuse la change pour la lecture en cours seulement. Chaque photo de la liste a un bouton *Lire à partir d'ici*.
 - **Vitesse.** De 1 à 30 s par photo, ou **Automatique** (`"interval": 0`) : la durée totale de la liste audio est répartie sur les photos, de sorte que la dernière photo s'affiche à la fin du dernier morceau. La durée est mesurée par le navigateur ; sans audio, 5 s. Les vidéos étant lues jusqu'au bout, leur durée est d'abord retirée de celle de l'audio ; le reste est réparti sur les photos fixes (minimum 1 s).
 - **Fond sonore.**

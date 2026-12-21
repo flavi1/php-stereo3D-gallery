@@ -469,7 +469,7 @@ final class App
             $modeLabels[$mode2['id']] = $t['mode_' . $mode2['id']];
         }
         $editorAuth = ($options['editor'] ?? null) instanceof Editor ? ($isEditor ? 'logout' : 'login') : null;
-        $slideshows = $isEditor ? $store->all() : []; // les diaporamas ne sont pas listés aux visiteurs : on les ouvre par leur lien
+        $slideshows = $store->all(); // la liste est visible de tous ; seuls les éditeurs peuvent la modifier
         $label = $crumbLabel ?? ($rel === '' ? '' : basename($rel));
         $pageTitle = $label === '' ? $title : "$label – $title";
         $view = [

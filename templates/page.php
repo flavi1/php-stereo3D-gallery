@@ -229,14 +229,16 @@ foreach ($modes as $displayMode) {
         </form>
     <?php endif; ?>
 
-    <?php if ($isEditor) : ?>
+    <?php if ($isEditor || $slideshows !== []) : ?>
         <section class="side__section" id="slideshows-box" aria-labelledby="ssl-title">
             <h3 id="ssl-title"><?= $e($t['slideshows']) ?></h3>
-            <ul id="ss-list" class="slideshows"></ul>
-            <p id="ss-message" class="side__message" role="status"></p>
+            <ul id="ss-list" class="slideshows">
+                <?php foreach ($slideshows as $show) : ?>
+                    <li class="slideshows__item"><a href="?show=<?= $e(rawurlencode($show['id'])) ?>"><?= $e(strtr($t['js.open_slideshow'], ['{title}' => $show['title'], '{n}' => (string) $show['count']])) ?></a></li>
+                <?php endforeach; ?>
+            </ul>
+            <?php if ($isEditor) : ?><p id="ss-message" class="side__message" role="status"></p><?php endif; ?>
         </section>
-
-
     <?php endif; ?>
 </aside>
 </div>
