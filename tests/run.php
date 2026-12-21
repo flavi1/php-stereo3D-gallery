@@ -117,10 +117,10 @@ check(!StereoLayout::Mono->isStereo() && StereoLayout::HalfTab->isStereo(), 'isS
 section('Photo : libellés');
 $p = new Photo('11_41_52.3D.HSBS.jpg', '2026/11/30/11_41_52.3D.HSBS.jpg', '/x', StereoLayout::HalfSbs, 0, 10, 10);
 same('30 novembre 2026 à 11:41:52', $p->takenAt(), 'date lue dans le chemin AAAA/MM/JJ/HH_MM_SS');
-check(str_contains($p->alt(), '3D côte à côte') && str_contains($p->alt(), '30 novembre 2026'), 'texte alternatif : type + date');
+same('30 novembre 2026, 11:41:52 · 3D', $p->alt(), 'texte alternatif : date, puis « 3D »');
 $p = new Photo('vacances.jpg', 'vacances.jpg', '/x', StereoLayout::Mono, 0, 10, 10);
 same(null, $p->takenAt(), 'pas de date dans un nom libre');
-same('Photo 2D : vacances.jpg', $p->alt(), 'texte alternatif de repli');
+same('vacances.jpg', $p->alt(), 'texte alternatif de repli : le nom du fichier');
 $p = new Photo('x.jpg', '2026/13/40/01_02_03.jpg', '/x', StereoLayout::Mono, 0, 10, 10);
 same(null, $p->takenAt(), 'date invalide ignorée');
 
@@ -526,7 +526,7 @@ if ($ffmpeg === null || Media::binary('ffprobe') === null) {
     same(['10_00_00.mp4', '10_01_00.3D.HSBS.mp4', '10_02_00.mp4', '10_03_00.mp4'], array_map(static fn ($p) => $p->name, $photos), 'les vidéos sont listées avec les photos');
     same(['video', true, 'hsbs'], [$photos[1]->kind, $photos[1]->isVideo(), $photos[1]->layout->value], 'vidéo 3D : format lu dans le nom');
     same([1920, 1080], [$photos[3]->width, $photos[3]->height], 'vidéo illisible : 16/9 par défaut');
-    check(str_starts_with($photos[0]->alt(), 'Vidéo'), 'texte alternatif « Vidéo … »');
+    check(str_ends_with($photos[0]->alt(), '· vidéo') || str_ends_with($photos[0]->alt(), 'vidéo'), 'texte alternatif : « … · vidéo »');
     $db = new PDO("sqlite:$vc/index.sqlite");
     same(3, (int) $db->query('SELECT COUNT(*) FROM media')->fetchColumn(), 'index SQLite : 3 vidéos lisibles mémorisées (pas la fausse)');
     $db->exec("UPDATE media SET w = 999 WHERE path LIKE '%10_00_00.mp4'");

@@ -27,7 +27,7 @@ final class Photo
 
     /** Date lue dans « AAAA/MM/JJ/HH_MM_SS[_n].ext » (arborescence produite par dcim-import). */
     /** @param ?array<string, string> $t */
-    public function takenAt(?array $t = null): ?string
+    public function takenAt(?array $t = null, string $format = 'fmt_datetime'): ?string
     {
         if (!preg_match('#(?:^|/)(\d{4})/(\d{2})/(\d{2})/(\d{2})_(\d{2})_(\d{2})(?:_\d+)?\.#', $this->path, $m)) {
             return null;
@@ -36,7 +36,7 @@ final class Photo
             return null;
         }
         $t ??= Messages::for('fr');
-        return Messages::fill($t['fmt_datetime'], [
+        return Messages::fill($t[$format], [
             'date' => Messages::dateText($t, (int) $m[1], (int) $m[2], (int) $m[3]),
             'time' => "$m[4]:$m[5]:$m[6]",
         ]);
@@ -57,17 +57,21 @@ final class Photo
         return $this->takenAt($t) ?? $this->name;
     }
 
-    /** Texte alternatif : type de photo + titre. */
+    /**
+     * Texte alternatif, du plus utile au moins utile : « 8 décembre 2026, 15:58:48 · 3D » (la date d'abord, pour que des
+     * vignettes voisines se distinguent dès les premiers mots ; « · vidéo » pour une vidéo ; le nom du fichier si la date
+     * est inconnue). Le mot « photo » est omis : le lecteur d'écran dit déjà « image ».
+     */
     public function alt(?array $t = null): string
     {
         $t ??= Messages::for('fr');
-        $noun = $t[$this->isVideo() ? 'noun_video' : 'noun_photo'];
-        $kind = $this->layout->isStereo()
-            ? Messages::fill($t['kind_3d'], ['noun' => $noun, 'layout' => $t['layout_' . $this->layout->value]])
-            : Messages::fill($t['kind_2d'], ['noun' => $noun]);
-        $date = $this->takenAt($t);
-        return $date !== null
-            ? Messages::fill($t['alt_dated'], ['kind' => $kind, 'date' => $date])
-            : Messages::fill($t['alt_undated'], ['kind' => $kind, 'name' => $this->name]);
+        $parts = [$this->takenAt($t, 'fmt_datetime_alt') ?? $this->name];
+        if ($this->layout->isStereo()) {
+            $parts[] = $t['badge_3d'];
+        }
+        if ($this->isVideo()) {
+            $parts[] = mb_strtolower($t['noun_video']);
+        }
+        return implode(' · ', $parts);
     }
 }

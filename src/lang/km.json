@@ -305,5 +305,6 @@
  "js.loop_off": "បានបិទការចាក់ជាបន្តបន្ទាប់៖ ស្លាយឈប់នៅចុង។",
  "js.slideshow_end": "ចប់ស្លាយ។",
  "js.pl_play_from": "ចាក់ពី {name}",
- "js.pl_play_from_short": "ចាក់ពីទីនេះ"
+ "js.pl_play_from_short": "ចាក់ពីទីនេះ",
+ "fmt_datetime_alt": "{date}, {time}"
 }

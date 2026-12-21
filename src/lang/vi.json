@@ -305,5 +305,6 @@
  "js.loop_off": "Đã tắt phát lặp lại: trình chiếu dừng ở cuối.",
  "js.slideshow_end": "Hết trình chiếu.",
  "js.pl_play_from": "Phát từ {name}",
- "js.pl_play_from_short": "Phát từ đây"
+ "js.pl_play_from_short": "Phát từ đây",
+ "fmt_datetime_alt": "{date}, {time}"
 }

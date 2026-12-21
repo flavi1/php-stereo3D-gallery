@@ -305,5 +305,6 @@
  "js.loop_off": "Lecture en boucle désactivée : le diaporama s’arrête à la fin.",
  "js.slideshow_end": "Fin du diaporama.",
  "js.pl_play_from": "Lire à partir de {name}",
- "js.pl_play_from_short": "Lire à partir d’ici"
+ "js.pl_play_from_short": "Lire à partir d’ici",
+ "fmt_datetime_alt": "{date}, {time}"
 }

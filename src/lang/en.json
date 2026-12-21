@@ -305,5 +305,6 @@
  "js.loop_off": "Loop playback off: the slideshow stops at the end.",
  "js.slideshow_end": "End of the slideshow.",
  "js.pl_play_from": "Play from {name}",
- "js.pl_play_from_short": "Play from here"
+ "js.pl_play_from_short": "Play from here",
+ "fmt_datetime_alt": "{date}, {time}"
 }
