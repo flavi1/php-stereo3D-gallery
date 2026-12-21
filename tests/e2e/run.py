@@ -479,6 +479,12 @@ def run_checks(page, c: Checker, args, base: str) -> None:
     c.check(page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')") and page.evaluate("document.activeElement.id") == "viewer", "touche H : contrôles masqués, focus sur la visionneuse")
     page.keyboard.press("h")
     c.check(not page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')"), "touche H de nouveau : contrôles ramenés")
+    page.mouse.dblclick(640, 360)
+    page.wait_for_function("() => !!(document.fullscreenElement || document.webkitFullscreenElement)", timeout=3000)
+    c.check(page.evaluate("document.querySelector('#viewer').classList.contains('is-idle')"), "double-clic sur l'image : plein écran, contrôles masqués")
+    page.mouse.dblclick(640, 360)
+    page.wait_for_function("() => !(document.fullscreenElement || document.webkitFullscreenElement)", timeout=3000)
+    c.check(True, "second double-clic : sortie du plein écran")
 
     print("Focus piégé dans la visionneuse")
     page.focus("#viewer-close")

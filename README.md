@@ -36,7 +36,7 @@ Le bouton **Réglages** ouvre une boîte avec le mode d'affichage, « Inverser l
 
 **Téléphone et tablette.** Un toucher bref sur l'image masque les contrôles (comme un clic), le suivant les ramène ; un balayage horizontal change de photo (gauche : suivante, droite : précédente ; une secousse rapide suffit). Le glisser fonctionne aussi à la souris sur l'image. En paysage, la visionneuse passe en plein écran, en portrait elle en sort (comme une vidéo YouTube) ; si le navigateur refuse le plein écran sans geste de l'utilisateur, il est lancé au toucher suivant. Une vidéo à l'arrêt porte un grand symbole ▶ au centre pour la distinguer d'une image.
 
-Raccourcis (actifs seulement dans la visionneuse) : `←` `→` photo précédente/suivante, `Début` `Fin`, `Espace` lecture/pause du diaporama, `+` / `-` vitesse du diaporama (niveau 1 à 8, soit une photo toutes les 30 s à 1 s ; niveau 5 = 5 s par défaut), `F` plein écran, `M` mode suivant, `H` masquer/afficher les contrôles (comme un clic sur l'image), `Échap` fermer. Dans la grille (éditeur), `Espace` sur une vignette la coche ou la décoche, `Maj` + `Espace` étend la sélection, `Entrée` l'ouvre.
+Raccourcis (actifs seulement dans la visionneuse) : `←` `→` photo précédente/suivante, `Début` `Fin`, `Espace` lecture/pause du diaporama, `+` / `-` vitesse du diaporama (niveau 1 à 8, soit une photo toutes les 30 s à 1 s ; niveau 5 = 5 s par défaut), `F` plein écran, `M` mode suivant, `H` masquer/afficher les contrôles (comme un clic sur l'image), double-clic sur l'image : plein écran (souris), `Échap` fermer. Dans la grille (éditeur), `Espace` sur une vignette la coche ou la décoche, `Maj` + `Espace` étend la sélection, `Entrée` l'ouvre.
 
 La barre de contrôles se masque après 5 s sans mouvement de souris.
 

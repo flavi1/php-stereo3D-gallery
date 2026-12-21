@@ -1686,6 +1686,15 @@
             else { wake(event.pointerType === 'touch' ? 'touch' : 'mouse'); }
             swipe.start(event);
         });
+        // Double-clic (souris) sur l'image : plein écran, contrôles masqués. Au toucher, le double toucher garde son rôle de bascule des contrôles.
+        var lastPointer = 'mouse';
+        viewer.addEventListener('pointerdown', function (event) { lastPointer = event.pointerType; }, true);
+        viewer.addEventListener('dblclick', function (event) {
+            if (lastPointer !== 'mouse' || !el.stage.contains(event.target) || event.target.closest('#viewer-bigplay')) { return; }
+            event.preventDefault();
+            hideControlsNow();
+            toggleFullscreen();
+        });
         viewer.addEventListener('pointermove', swipe.move);
         viewer.addEventListener('pointerup', swipe.end);
         viewer.addEventListener('pointercancel', swipe.cancel);
