@@ -255,6 +255,7 @@
  "au_empty": "Chưa có bài nào. Thêm từ thư viện hoặc tải tệp lên.",
  "pl_delete": "Xóa trình chiếu",
  "js.act_actions_for": "Thao tác cho {name}",
+ "js.act_remove_show": "Gỡ khỏi trình chiếu",
  "js.act_add": "Thêm vào trình chiếu…",
  "js.act_delete": "Xóa tệp…",
  "js.toast_close": "Đóng thông báo",

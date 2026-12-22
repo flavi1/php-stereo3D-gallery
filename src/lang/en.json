@@ -255,6 +255,7 @@
  "au_empty": "No tracks. Add some from the gallery or upload a sound file.",
  "pl_delete": "Delete slideshow",
  "js.act_actions_for": "Actions for {name}",
+ "js.act_remove_show": "Remove from slideshow",
  "js.act_add": "Add to a slideshow…",
  "js.act_delete": "Delete file…",
  "js.toast_close": "Close message",

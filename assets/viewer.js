@@ -1324,7 +1324,7 @@
     function setBackgroundInert(on) {
         if (on) {
             state.inerted = Array.prototype.filter.call(document.body.children, function (n) {
-                return n !== viewer && n.tagName !== 'SCRIPT' && !n.inert;
+                return n !== viewer && n.id !== 'toasts' && n.tagName !== 'SCRIPT' && !n.inert; // les toasts (annuler…) restent utilisables
             });
             state.inerted.forEach(function (n) { n.inert = true; });
         } else {
@@ -1851,7 +1851,14 @@
              * { photos: [...], tracks: [urls], interval: 0 (auto) | secondes }.
              */
             update: function (next) {
-                if (next.photos) { photos.splice.apply(photos, [0, photos.length].concat(next.photos)); }
+                if (next.photos) {
+                    photos.splice.apply(photos, [0, photos.length].concat(next.photos));
+                    cache.clear(); // le cache est indexé par rang : il ne vaut plus rien si la liste change
+                    cancelLoadsExcept(-1);
+                }
+                if (typeof next.show === 'number' && isOpen()) { // la photo affichée a quitté la liste : on affiche sa voisine
+                    if (!photos.length) { closeViewer(); } else { state.slideDir = null; show(Math.max(0, Math.min(photos.length - 1, next.show)), true); }
+                }
                 if (next.tracks) {
                     tracks = next.tracks.slice();
                     trackIndex = 0;

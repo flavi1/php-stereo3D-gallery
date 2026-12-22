@@ -255,6 +255,7 @@
  "au_empty": "Aucun morceau. Ajoutez-en depuis la galerie ou téléversez un fichier son.",
  "pl_delete": "Supprimer le diaporama",
  "js.act_actions_for": "Actions pour {name}",
+ "js.act_remove_show": "Retirer du diaporama",
  "js.act_add": "Ajouter à un diaporama…",
  "js.act_delete": "Supprimer le fichier…",
  "js.toast_close": "Fermer le message",

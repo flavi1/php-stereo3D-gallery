@@ -381,12 +381,13 @@
             S.announce(fmt(t.pl_dragged_many, { n: idx.length }));
         }
 
-        function removeAt(i) {
+        function removeAt(i, quiet) {
             var items = list.items().slice();
             var item = items.splice(i, 1)[0];
             selected = selected.filter(function (it) { return it !== item; });
             list.set(items);
             render(function (rows) {
+                if (quiet) { return; } // retrait depuis la visionneuse : le focus reste dans la visionneuse
                 var row = rows[Math.min(i, rows.length - 1)];
                 var target = row ? row.querySelector('.pl__remove') : list.emptyFocus;
                 if (target) { target.focus(); }
@@ -396,7 +397,8 @@
                     var back = list.items().slice();
                     back.splice(Math.min(i, back.length), 0, item);
                     list.set(back);
-                    render(function (rows) { var row = rows[Math.min(i, rows.length - 1)]; if (row) { row.querySelector('.pl__remove').focus(); } });
+                    render(function (rows) { var row = rows[Math.min(i, rows.length - 1)]; if (row && !quiet) { row.querySelector('.pl__remove').focus(); } });
+                    if (quiet) { var v = $('viewer'); if (v && !v.hidden) { v.focus(); } } // le focus revient à la visionneuse
                 } }]
             });
         }
@@ -466,7 +468,7 @@
             frame();
         }
 
-        return { render: render };
+        return { render: render, removeItem: function (item) { var i = list.items().indexOf(item); if (i >= 0) { removeAt(i, true); } return i; } };
     }
 
     // ---------------------------------------------------------------- photos
@@ -525,6 +527,16 @@
             });
         }
         return [mark, text];
+    }
+
+    // Visionneuse : « Retirer du diaporama » pour la photo affichée (annulable depuis la notification).
+    var viewerRemove = $('viewer-remove');
+    if (viewerRemove) {
+        viewerRemove.addEventListener('click', function () {
+            var photo = window.Stereo3DViewer && window.Stereo3DViewer.current();
+            var i = photo ? photoList.removeItem(photo) : -1;
+            if (i >= 0 && window.Stereo3DViewer) { window.Stereo3DViewer.update({ show: i }); }
+        });
     }
 
     var trackList = makeList({

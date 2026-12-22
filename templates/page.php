@@ -375,6 +375,9 @@ foreach ($modes as $displayMode) {
             <?php if ($isEditor) : ?>
                 <button type="button" id="viewer-caption" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-pencil"/></svg> <?= $e($t['js.act_caption_short']) ?></button>
                 <button type="button" id="viewer-add" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-playlist-add"/></svg> <?= $e($t['js.act_add']) ?></button>
+                <?php if ($slideshow !== null) : ?>
+                    <button type="button" id="viewer-remove" class="btn"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-x"/></svg> <?= $e($t['js.act_remove_show']) ?></button>
+                <?php endif; ?>
             <?php endif; ?>
             <?php if ($share && $slideshow !== null) : ?>
                 <button type="button" id="viewer-share" class="btn"><?= $e($t['share']) ?></button>
