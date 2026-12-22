@@ -1341,12 +1341,17 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
     page.evaluate("() => { const s = document.getElementById('settings-mode'); s.value = 'sbs'; s.dispatchEvent(new Event('change')); }")
     vs = videos()
-    c.check(vs[0]["shown"] and vs[1]["shown"] and not vs[2]["shown"] and vs[0]["src"] and vs[1]["src"], "SBS : deux vidéos, une par œil")
+    c.check(vs[0]["shown"] and not vs[1]["shown"] and not vs[2]["shown"] and vs[0]["src"] and not vs[1]["src"], "3D SBS vers SBS : une seule vidéo, lue telle quelle (pas de découpe)")
+    setswap = lambda on: page.evaluate("(on) => { const s = document.getElementById('settings-swap'); s.checked = on; s.dispatchEvent(new Event('change')); }", on)
+    setswap(True)  # yeux inversés : la découpe redevient nécessaire
+    vs = videos()
+    c.check(vs[0]["shown"] and vs[1]["shown"] and not vs[2]["shown"] and vs[0]["src"] and vs[1]["src"], "SBS (yeux inversés) : deux vidéos, une par œil")
     c.check(not vs[0]["muted"] and vs[1]["muted"], "SBS : le son vient d'un seul œil")
     page.click("#viewer-vplay")
     page.wait_for_function("() => document.querySelector('#viewer-svg video').currentTime > 0.8")
     vs = videos()
     c.check(not vs[0]["paused"] and not vs[1]["paused"] and abs(vs[0]["t"] - vs[1]["t"]) < 0.3, f"SBS : yeux synchronisés (écart {abs(vs[0]['t'] - vs[1]['t']):.2f} s)")
+    setswap(False)
     page.click("#viewer-play")  # diaporama en marche pendant la vidéo
     page.click("#viewer-play")  # puis en pause : la vidéo doit s'arrêter aussi
     page.wait_for_function("() => [...document.querySelectorAll('#viewer-svg video')].every(v => v.paused)")

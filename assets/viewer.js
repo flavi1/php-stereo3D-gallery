@@ -450,6 +450,24 @@
         }
         ana.group.setAttribute('display', 'none');
         cnv.fo.setAttribute('display', 'none');
+        // Sortie identique à la source (3D côte à côte → mode côte à côte, haut/bas → haut/bas, sans inversion) :
+        // une seule vidéo, lue telle quelle, sans découpe. Un seul décodage, donc rien à synchroniser.
+        if (cur.kind === 'video' && !state.swap) {
+            var same = null;
+            if (state.mode === 'sbs' && (cur.photo.layout === 'hsbs' || cur.photo.layout === 'fsbs')) {
+                var pl = L.placeEyes('sbs', rects.aspect, vw, vh);
+                if (pl.left.x < 0.5) { same = { x: 0, y: pl.left.y, w: vw, h: pl.left.h }; } // pleine largeur
+            } else if (state.mode === 'tab' && (cur.photo.layout === 'htab' || cur.photo.layout === 'ftab')) {
+                var pt = L.placeEyes('tab', rects.aspect, vw, vh);
+                if (pt.left.y < 0.5) { same = { x: pt.left.x, y: 0, w: pt.left.w, h: vh }; } // pleine hauteur
+            }
+            if (same) {
+                placeEye('left', same, { x: 0, y: 0, w: cur.w, h: cur.h });
+                placeEye('right', null, null);
+                syncVideos([eyes.left.video]);
+                return;
+            }
+        }
         var srcLeft = state.swap ? rects.right : rects.left;
         var srcRight = state.swap ? rects.left : rects.right;
         var dest = L.placeEyes(L.isAnaglyph(state.mode) ? '2d' : state.mode, rects.aspect, vw, vh);
