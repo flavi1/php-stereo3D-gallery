@@ -559,19 +559,50 @@
         }
     }
 
+    // Deux <video> lisent le même fichier (un par œil). Recaler l'œil droit à coups de currentTime toutes les 200 ms le
+    // fige : chaque saut vide son tampon et le fait redécoder, donc il prend encore du retard. On procède autrement :
+    //  - les deux vidéos avancent ou s'arrêtent ensemble (si l'une manque de données, l'autre l'attend, 2 s au plus) ;
+    //  - un petit écart se rattrape en ajustant la vitesse de lecture de l'œil esclave (± 8 %), sans saut ;
+    //  - on ne saute (currentTime) qu'au-delà d'une demi-seconde, et jamais pendant qu'un saut est en cours.
     function startSync() {
         window.clearInterval(videoState.timer);
-        videoState.timer = window.setInterval(function () { // l'œil droit suit l'œil gauche à 0,1 s près
+        videoState.holdSince = 0;
+        videoState.timer = window.setInterval(function () {
             var master = videoState.master;
-            if (!master) { return; }
-            videoState.shown.forEach(function (v) {
-                if (v !== master && Math.abs(v.currentTime - master.currentTime) > 0.1) { v.currentTime = master.currentTime; }
-                if (v !== master && v.paused !== master.paused) { if (master.paused) { v.pause(); } else { playElement(v); } }
+            if (!master || !videoState.playing) { return; }
+            var slaves = videoState.shown.filter(function (v) { return v !== master; });
+            if (!slaves.length) { return; }
+            var all = [master].concat(slaves);
+            var ready = all.every(function (v) { return v.readyState >= 3 && !v.seeking; });
+            var now = Date.now();
+            if (!ready && !master.ended) {
+                if (!videoState.holdSince) { videoState.holdSince = now; }
+                if (now - videoState.holdSince < 2000) { // attente : tout le monde en pause sauf cas désespéré
+                    all.forEach(function (v) { if (!v.paused) { v.pause(); } });
+                    return;
+                }
+            }
+            videoState.holdSince = 0;
+            all.forEach(function (v) { if (v.paused && !master.ended) { playElement(v); } });
+            slaves.forEach(function (v) {
+                if (v.seeking) { return; }
+                var drift = v.currentTime - master.currentTime; // > 0 : l'œil esclave est en avance
+                if (Math.abs(drift) > 0.5) {
+                    v.playbackRate = 1;
+                    v.currentTime = master.currentTime;
+                } else if (Math.abs(drift) > 0.03) {
+                    v.playbackRate = Math.max(0.92, Math.min(1.08, 1 - drift * 1.5));
+                } else if (v.playbackRate !== 1) {
+                    v.playbackRate = 1;
+                }
             });
-        }, 200);
+        }, 150);
     }
-
-    function stopSync() { window.clearInterval(videoState.timer); videoState.timer = null; }
+    function stopSync() {
+        window.clearInterval(videoState.timer);
+        videoState.timer = null;
+        vids.forEach(function (v) { if (v.playbackRate !== 1) { v.playbackRate = 1; } });
+    }
 
     function playVideo() {
         if (!isMovie()) { return; }
