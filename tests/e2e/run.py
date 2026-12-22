@@ -1005,9 +1005,9 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
     page.wait_for_function("() => !document.querySelector('#viewer').hidden && !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
     c.check(page.is_visible("#viewer-remove"), "visionneuse (éditeur) : bouton « Retirer du diaporama »")
     gone = page.evaluate("() => window.Stereo3DViewer.current().path")
-    page.click("#viewer-remove")
+    page.keyboard.press("Control+Delete")  # raccourci, sans confirmation
     page.wait_for_function("() => !document.querySelector('#viewer-stage').hasAttribute('aria-busy')")
-    c.check(page.locator("#pl-photos li").count() == n0 - 1 and not page.locator(f"#pl-photos li[data-path='{gone}']").count(), "retirer depuis la visionneuse : la ligne disparaît de la liste")
+    c.check(page.locator("#pl-photos li").count() == n0 - 1 and not page.locator(f"#pl-photos li[data-path='{gone}']").count(), "Ctrl + Suppr dans la visionneuse : la ligne disparaît de la liste")
     c.check(page.is_visible("#viewer") and page.evaluate("() => window.Stereo3DViewer.current().path") != gone, "la visionneuse affiche la photo voisine")
     c.check((gallery / gone).is_file(), "retirer depuis la visionneuse ne touche pas au fichier")
     page.locator("#toasts button", has_text="Annuler").click()
@@ -1347,6 +1347,12 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     page.wait_for_function("() => document.querySelector('#viewer-svg video').currentTime > 0.8")
     vs = videos()
     c.check(not vs[0]["paused"] and not vs[1]["paused"] and abs(vs[0]["t"] - vs[1]["t"]) < 0.3, f"SBS : yeux synchronisés (écart {abs(vs[0]['t'] - vs[1]['t']):.2f} s)")
+    page.click("#viewer-play")  # diaporama en marche pendant la vidéo
+    page.click("#viewer-play")  # puis en pause : la vidéo doit s'arrêter aussi
+    page.wait_for_function("() => [...document.querySelectorAll('#viewer-svg video')].every(v => v.paused)")
+    c.check(not page.evaluate("() => [...document.querySelectorAll('#viewer-svg video')].some(v => !v.paused)"), "pause du diaporama : la vidéo en cours est aussi mise en pause")
+    page.click("#viewer-vplay")  # on relance la vidéo pour la suite
+    page.wait_for_function("() => !document.querySelector('#viewer-svg video').paused")
     page.evaluate("() => { const s = document.getElementById('settings-mode'); s.value = 'ana-rc'; s.dispatchEvent(new Event('change')); }")
     page.wait_for_function("() => document.querySelectorAll('#viewer-svg video')[2].getAttribute('src')")
     vs = videos()

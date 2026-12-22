@@ -37,7 +37,7 @@
     var el = {
         stage: $('viewer-stage'), svg: $('viewer-svg'), alt: $('viewer-alt'), error: $('viewer-error'), loading: $('viewer-loading'),
         title: $('viewer-title'), top: $('viewer-top'), bottom: $('viewer-bottom'),
-        close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'), dlFormat: $('viewer-download-format'), dlMore: $('viewer-download-more'), dlSplit: $('viewer-download-split'), music: $('viewer-music'),
+        close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'), dlFormat: $('viewer-download-format'), dlMore: $('viewer-download-more'), dlSplit: $('viewer-download-split'), music: $('viewer-music'), remove: $('viewer-remove'),
         fullscreen: $('viewer-fullscreen'), prev: $('viewer-prev'), next: $('viewer-next'),
         play: $('viewer-play'), playIcon: $('viewer-play-icon'), slower: $('viewer-slower'),
         faster: $('viewer-faster'), interval: $('viewer-interval'),
@@ -1102,6 +1102,7 @@
     function setPlaying(on, announce) {
         state.playing = on;
         if (on && isMovie() && !videoState.playing) { playVideo(); }
+        if (!on && videoState.playing) { pauseVideo(); } // pause du diaporama : la vidéo en cours s'arrête aussi
         syncMusic();
         updatePlayButton();
         schedule();
@@ -1419,6 +1420,13 @@
     }
 
     function onKeydown(event) {
+        // Ctrl + Suppr (Ctrl + Retour arrière sur Mac) : retirer la photo affichée du diaporama (éditeur). Annulable.
+        if ((event.key === 'Delete' || event.key === 'Backspace') && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+            && el.remove && !el.remove.hidden && !isTextTarget(event.target) && !(event.target.closest && event.target.closest('dialog'))) {
+            event.preventDefault();
+            el.remove.click();
+            return;
+        }
         if (event.ctrlKey || event.altKey || event.metaKey) { return; }
         // Les boîtes de réglages (<dialog>) gèrent seules leur clavier, Échap compris.
         if (event.target.closest && event.target.closest('dialog')) { return; }

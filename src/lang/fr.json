@@ -147,7 +147,7 @@
  "calib_cancel": "Annuler",
  "fullscreen": "Plein écran",
  "exit_fullscreen": "Quitter le plein écran",
- "help": "Raccourcis : flèches gauche et droite pour changer de photo, Début et Fin pour la première et la dernière, espace pour lancer ou arrêter le diaporama, plus et moins pour sa vitesse, F pour le plein écran, M pour changer de mode d’affichage, A pour couper ou rétablir la musique, H pour masquer ou afficher les contrôles, double-clic sur l’image pour le plein écran, Échap pour fermer.",
+ "help": "Raccourcis : flèches gauche et droite pour changer de photo, Début et Fin pour la première et la dernière, espace pour lancer ou arrêter le diaporama, plus et moins pour sa vitesse, F pour le plein écran, M pour changer de mode d’affichage, Ctrl + Suppr pour retirer la photo du diaporama, A pour couper ou rétablir la musique, H pour masquer ou afficher les contrôles, double-clic sur l’image pour le plein écran, Échap pour fermer.",
  "group_2d": "Écran 2D",
  "group_tv": "Téléviseur 3D",
  "group_vr": "Casque / vision parallèle",
