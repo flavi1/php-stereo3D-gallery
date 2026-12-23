@@ -626,7 +626,8 @@ final class App
         $label = Messages::fill($t['place_label'], ['from' => $entry['from']['name'], 'to' => $entry['to']['name']]);
         return [
             'kind' => 'place', 'title' => $label, 'from' => $entry['from'], 'to' => $entry['to'], 'seconds' => $entry['seconds'],
-            'alt' => Messages::fill($t['place_alt'], ['from' => $entry['from']['name'], 'to' => $entry['to']['name']]), 'name' => '',
+            'caption' => (string) ($entry['caption'] ?? ''),
+            'alt' => Messages::fill($t['place_alt'], ['from' => $entry['from']['name'], 'to' => $entry['to']['name']]) . (($entry['caption'] ?? '') !== '' ? '. ' . $entry['caption'] : ''), 'name' => '',
         ];
     }
 

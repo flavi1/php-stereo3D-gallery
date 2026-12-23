@@ -82,6 +82,8 @@
  "js.sort_already": "La liste est déjà triée par date.",
  "js.item_position": "Position dans la liste",
  "js.item_position_hint": "Numéro de ligne que prendra l'élément (1 = tout en haut, {n} = tout en bas).",
+ "js.place_caption": "Légende (facultative)",
+ "js.place_caption_hint": "Affichée en bas de la carte.",
  "js.item_added": "Élément ajouté à la liste.",
  "js.seconds_short": "{n} s",
  "js.music_on": "Musique activée",

@@ -39,6 +39,7 @@ final class Slideshows
     public const MAX_BYTES = 4000000;
     private const MAX_FILES = 200;
     private const MAX_TITLE = 120;
+    private const MAX_CAPTION = 120;
 
     private string $dir;
 
@@ -211,10 +212,15 @@ final class Slideshows
             $from = self::normalizePoint($entry['from'] ?? null);
             $to = self::normalizePoint($entry['to'] ?? null);
             $seconds = self::seconds($entry['seconds'] ?? null, self::PLACE_SECONDS);
-            if ($from === null || $to === null || $seconds === null) {
+            $caption = array_key_exists('caption', $entry) ? self::cleanText($entry['caption'], self::MAX_CAPTION, false) : '';
+            if ($from === null || $to === null || $seconds === null || $caption === null) {
                 return null;
             }
-            return ['type' => 'place', 'from' => $from, 'to' => $to, 'seconds' => $seconds];
+            $place = ['type' => 'place', 'from' => $from, 'to' => $to, 'seconds' => $seconds];
+            if ($caption !== '') {
+                $place['caption'] = $caption;
+            }
+            return $place;
         }
         return null;
     }

@@ -57,15 +57,16 @@
     function isSpecial(p) { return p.kind === 'message' || p.kind === 'place'; }
     function toSave(p) {
         if (p.kind === 'message') { return { type: 'message', title: p.headline || '', text: p.text || '', seconds: p.seconds, bg: p.bg }; }
-        if (p.kind === 'place') { return { type: 'place', from: p.from, to: p.to, seconds: p.seconds }; }
+        if (p.kind === 'place') { var out = { type: 'place', from: p.from, to: p.to, seconds: p.seconds }; if (p.caption) { out.caption = p.caption; } return out; }
         return p.path;
     }
     function messageItem(headline, text, seconds, bg) {
         var title = headline || text;
         return { kind: 'message', headline: headline, text: text, seconds: seconds, bg: bg, title: title, alt: (headline && text) ? headline + '. ' + text : title, name: '' };
     }
-    function placeItem(from, to, seconds) {
-        return { kind: 'place', from: from, to: to, seconds: seconds, title: fmt(t.place_label, { from: from.name, to: to.name }), alt: fmt(t.place_alt, { from: from.name, to: to.name }), name: '' };
+    function placeItem(from, to, seconds, caption) {
+        var alt = fmt(t.place_alt, { from: from.name, to: to.name });
+        return { kind: 'place', from: from, to: to, seconds: seconds, caption: caption || '', title: fmt(t.place_label, { from: from.name, to: to.name }), alt: caption ? alt + '. ' + caption : alt, name: '' };
     }
 
     // ---------------------------------------------------------------- enregistrement automatique
@@ -728,6 +729,11 @@
         body.appendChild(from.node);
         body.appendChild(to.node);
         body.appendChild(labelled('place-seconds', t.msg_seconds, seconds));
+        var caption = S.el('input');
+        caption.type = 'text';
+        caption.maxLength = 120;
+        caption.value = current && current.caption ? current.caption : '';
+        body.appendChild(labelled('place-caption', t.place_caption, caption, t.place_caption_hint));
         var pos = positionField(current, at);
         if (pos) { body.appendChild(pos.node); }
         return editDialog({
@@ -739,7 +745,7 @@
                 if (!a || !b) { return { error: t.place_invalid }; }
                 if (!isFinite(s)) { return { error: t.msg_seconds }; }
                 if (pos) { out.at = pos.value(); }
-                return { item: placeItem(a, b, s) };
+                return { item: placeItem(a, b, s, caption.value.replace(/\s+/g, ' ').trim()) };
             }
         });
     }

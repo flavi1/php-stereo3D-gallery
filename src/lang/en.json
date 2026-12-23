@@ -82,6 +82,8 @@
  "js.sort_already": "The list is already sorted by date.",
  "js.item_position": "Position in the list",
  "js.item_position_hint": "Row number the item will take (1 = very top, {n} = very bottom).",
+ "js.place_caption": "Caption (optional)",
+ "js.place_caption_hint": "Shown at the bottom of the map.",
  "js.item_added": "Item added to the list.",
  "js.seconds_short": "{n} s",
  "js.music_on": "Music on",

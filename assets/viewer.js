@@ -609,6 +609,12 @@
         lb.textContent = photo.to.name;
         lb.setAttribute('display', 'none');
         page.appendChild(svg);
+        if (photo.caption) {
+            var cap = document.createElement('p');
+            cap.className = 'card__caption';
+            cap.textContent = photo.caption;
+            page.appendChild(cap);
+        }
         cardRun.anims.push({ points: g.points, trail: trail, head: head, to: to, lb: lb, seconds: photo.seconds });
         return page;
     }

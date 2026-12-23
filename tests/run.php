@@ -850,7 +850,7 @@ $r = $mk('add', ['id' => 'via-create', 'paths' => ['2026/12/05/10_01_00.jpg']]);
 same([200, 0, 1], [$r->status, json_decode((string) $r->body, true)['added'] ?? null, json_decode((string) $r->body, true)['skipped'] ?? null], 'API add : doublon ignoré');
 // Messages et changements de lieu dans un diaporama
 $msg = ['type' => 'message', 'title' => 'Jour 2', 'text' => "Départ à l'aube\nvers Rome", 'seconds' => 7, 'bg' => 'light'];
-$plc = ['type' => 'place', 'from' => ['name' => 'Lyon', 'lat' => 45.764, 'lon' => 4.8357], 'to' => ['name' => 'Rome', 'lat' => 41.9028, 'lon' => 12.4964], 'seconds' => 9];
+$plc = ['type' => 'place', 'from' => ['name' => 'Lyon', 'lat' => 45.764, 'lon' => 4.8357], 'to' => ['name' => 'Rome', 'lat' => 41.9028, 'lon' => 12.4964], 'seconds' => 9, 'caption' => 'Train de nuit'];
 $r = $mk('create', ['title' => 'Avec éléments', 'photos' => ['2026/12/05/10_01_00.jpg', $msg, $plc, '2026/12/05/10_01_00.jpg', ['type' => 'message', 'title' => 'Fin', 'text' => '']]]);
 $withItems = json_decode((string) $r->body, true);
 same(200, $r->status, 'diaporama avec message et lieu : créé');
@@ -863,6 +863,7 @@ foreach ([
     'fond inconnu' => ['type' => 'message', 'title' => 'x', 'bg' => 'rouge'],
     'latitude hors limites' => ['type' => 'place', 'from' => ['name' => 'A', 'lat' => 91, 'lon' => 0], 'to' => ['name' => 'B', 'lat' => 0, 'lon' => 0]],
     'lieu sans nom' => ['type' => 'place', 'from' => ['name' => '', 'lat' => 1, 'lon' => 0], 'to' => ['name' => 'B', 'lat' => 0, 'lon' => 0]],
+    'légende trop longue' => ['type' => 'place', 'from' => ['name' => 'A', 'lat' => 1, 'lon' => 0], 'to' => ['name' => 'B', 'lat' => 0, 'lon' => 0], 'caption' => str_repeat('x', 200)],
     'type inconnu' => ['type' => 'script', 'title' => 'x'],
 ] as $label => $bad) {
     same(400, $mk('create', ['title' => 'Mauvais', 'photos' => ['2026/12/05/10_01_00.jpg', $bad]])->status, "élément refusé : $label");
