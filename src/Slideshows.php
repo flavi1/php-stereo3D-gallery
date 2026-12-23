@@ -13,6 +13,10 @@ namespace Stereo3DGallery;
  *
  *   {"format":"stereo3d-gallery-slideshow","version":1,"title":"Vacances","created":"2026-12-02T10:41:00+01:00",
  *    "updated":"2026-12-02T10:50:00+01:00","interval":5,"photos":["2026/11/30/10_00_00.3D.HSBS.jpg"]}
+ *
+ * Entre les chemins, la liste peut aussi contenir des éléments qui ne sont pas des fichiers :
+ *   {"type":"message","title":"Jour 2","text":"Départ à l'aube","seconds":6,"bg":"dark"}
+ *   {"type":"place","from":{"name":"Lyon","lat":45.76,"lon":4.83},"to":{"name":"Rome","lat":41.9,"lon":12.5},"seconds":8}
  */
 final class Slideshows
 {
@@ -24,6 +28,14 @@ final class Slideshows
     /** Vitesse « automatique » : la dernière photo s'affiche à la fin du dernier morceau de la playlist audio. */
     public const AUTO_INTERVAL = 0;
     public const MAX_PHOTOS = 20000;
+    /** Éléments « message » et « changement de lieu » : durées en secondes et fonds possibles. */
+    public const SPECIAL_BACKGROUNDS = ['dark', 'light', 'black', 'white'];
+    public const SPECIAL_MIN_SECONDS = 1;
+    public const SPECIAL_MAX_SECONDS = 120;
+    public const MESSAGE_SECONDS = 6;
+    public const PLACE_SECONDS = 8;
+    private const MAX_TEXT = 600;
+    private const MAX_PLACE_NAME = 80;
     public const MAX_BYTES = 4000000;
     private const MAX_FILES = 200;
     private const MAX_TITLE = 120;
@@ -76,7 +88,7 @@ final class Slideshows
      * Valide des données non fiables (fichier ou requête) et retourne le diaporama normalisé, ou null.
      * Les chemins de photos sont nettoyés (jamais de « .. », de segment caché ni d'extension inconnue).
      *
-     * @return array{title: string, created: string, updated: string, interval: int, photos: list<string>}|null
+     * @return array{title: string, created: string, updated: string, interval: int, loop: bool, photos: list<string|array<string, mixed>>}|null
      */
     public static function normalize(mixed $data): ?array
     {
@@ -87,17 +99,30 @@ final class Slideshows
         if ($title === '' || mb_strlen($title, 'UTF-8') > self::MAX_TITLE) {
             return null;
         }
-        $photos = [];
-        foreach ($data['photos'] as $path) {
-            if (!is_string($path)) {
+        $photos = [];  // chemin => true, ou rang => élément spécial ; l'ordre de la liste est conservé
+        $entries = [];
+        $count = 0;
+        foreach ($data['photos'] as $entry) {
+            if (is_array($entry)) {
+                $special = self::normalizeSpecial($entry);
+                if ($special === null) {
+                    return null;
+                }
+                $entries[] = $special;
+            } elseif (is_string($entry)) {
+                $clean = Gallery::cleanRelative($entry);
+                if ($clean === null || $clean === '' || !Gallery::isMediaName(basename($clean))) {
+                    return null;
+                }
+                if (isset($photos[$clean])) {
+                    continue; // un fichier n'apparaît qu'une fois
+                }
+                $photos[$clean] = true;
+                $entries[] = $clean;
+            } else {
                 return null;
             }
-            $clean = Gallery::cleanRelative($path);
-            if ($clean === null || $clean === '' || !Gallery::isMediaName(basename($clean))) {
-                return null;
-            }
-            $photos[$clean] = true;
-            if (count($photos) > self::MAX_PHOTOS) {
+            if (++$count > self::MAX_PHOTOS) {
                 return null;
             }
         }
@@ -120,11 +145,87 @@ final class Slideshows
             'updated' => $updated,
             'interval' => $interval,
             'loop' => $loop,
-            'photos' => array_map('strval', array_keys($photos)),
+            'photos' => $entries,
         ];
     }
 
-    /** @return array{title: string, created: string, updated: string, interval: int, photos: list<string>, version: string}|null */
+    private static function cleanText(mixed $value, int $max, bool $multiline): ?string
+    {
+        if (!is_string($value)) {
+            return null;
+        }
+        $value = (string) preg_replace($multiline ? '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u' : '/[\x00-\x1F\x7F]+/u', ' ', $value);
+        $value = trim(str_replace("\r\n", "\n", $value));
+        return mb_strlen($value, 'UTF-8') > $max ? null : $value;
+    }
+
+    private static function seconds(mixed $value, int $default): int|float|null
+    {
+        if ($value === null) {
+            return $default;
+        }
+        if ((!is_int($value) && !is_float($value)) || $value < self::SPECIAL_MIN_SECONDS || $value > self::SPECIAL_MAX_SECONDS) {
+            return null;
+        }
+        return is_float($value) ? round($value, 1) : $value;
+    }
+
+    /** @return array{name: string, lat: float, lon: float}|null */
+    private static function normalizePoint(mixed $point): ?array
+    {
+        if (!is_array($point)) {
+            return null;
+        }
+        $name = self::cleanText($point['name'] ?? null, self::MAX_PLACE_NAME, false);
+        $lat = $point['lat'] ?? null;
+        $lon = $point['lon'] ?? null;
+        if ($name === null || $name === '' || (!is_int($lat) && !is_float($lat)) || (!is_int($lon) && !is_float($lon))) {
+            return null;
+        }
+        if ($lat < -90 || $lat > 90 || $lon < -180 || $lon > 180) {
+            return null;
+        }
+        return ['name' => $name, 'lat' => round((float) $lat, 4), 'lon' => round((float) $lon, 4)];
+    }
+
+    /**
+     * Élément « message » (titre centré, description facultative) ou « place » (changement de lieu), ou null.
+     *
+     * @param array<mixed> $entry
+     * @return array<string, mixed>|null
+     */
+    public static function normalizeSpecial(array $entry): ?array
+    {
+        $type = $entry['type'] ?? null;
+        if ($type === 'message') {
+            $title = self::cleanText($entry['title'] ?? null, self::MAX_TITLE, false);
+            $text = self::cleanText($entry['text'] ?? '', self::MAX_TEXT, true);
+            $seconds = self::seconds($entry['seconds'] ?? null, self::MESSAGE_SECONDS);
+            $bg = $entry['bg'] ?? 'dark';
+            if ($title === null || $text === null || ($title === '' && $text === '') || $seconds === null || !in_array($bg, self::SPECIAL_BACKGROUNDS, true)) {
+                return null;
+            }
+            return ['type' => 'message', 'title' => $title, 'text' => $text, 'seconds' => $seconds, 'bg' => $bg];
+        }
+        if ($type === 'place') {
+            $from = self::normalizePoint($entry['from'] ?? null);
+            $to = self::normalizePoint($entry['to'] ?? null);
+            $seconds = self::seconds($entry['seconds'] ?? null, self::PLACE_SECONDS);
+            if ($from === null || $to === null || $seconds === null) {
+                return null;
+            }
+            return ['type' => 'place', 'from' => $from, 'to' => $to, 'seconds' => $seconds];
+        }
+        return null;
+    }
+
+    /** Les chemins de fichiers d'une liste (sans les éléments spéciaux). @param list<mixed> $entries @return list<string> */
+    public static function paths(array $entries): array
+    {
+        return array_values(array_filter($entries, 'is_string'));
+    }
+
+    /** @return array{title: string, created: string, updated: string, interval: int, loop: bool, photos: list<string|array<string, mixed>>, version: string}|null */
     public function load(string $id): ?array
     {
         if (!self::validId($id)) {
@@ -161,7 +262,7 @@ final class Slideshows
                 continue;
             }
             $found[] = [
-                'id' => $id, 'title' => $show['title'], 'created' => $show['created'], 'count' => count($show['photos']),
+                'id' => $id, 'title' => $show['title'], 'created' => $show['created'], 'count' => count(self::paths($show['photos'])),
                 'interval' => $show['interval'],
             ];
             if (count($found) >= self::MAX_FILES) {
@@ -187,12 +288,12 @@ final class Slideshows
             return ['error' => 'invalid'];
         }
         $kept = [];
-        foreach ($show['photos'] as $path) {
-            if ($gallery->file($path) !== null) {
-                $kept[] = $path;
+        foreach ($show['photos'] as $entry) {
+            if (is_array($entry) || $gallery->file($entry) !== null) {
+                $kept[] = $entry; // les éléments spéciaux n'ont pas de fichier à retrouver
             }
         }
-        if ($kept === [] && $id === null) {
+        if (self::paths($kept) === [] && $id === null) {
             return ['error' => 'empty']; // on ne crée pas de diaporama vide ; on peut en vider un existant
         }
         $show['photos'] = $kept;
@@ -248,7 +349,7 @@ final class Slideshows
         if ($show === null) {
             return ['error' => 'not_found'];
         }
-        $have = array_flip($show['photos']);
+        $have = array_flip(self::paths($show['photos']));
         $added = 0;
         $skipped = 0;
         foreach ($paths as $path) {

@@ -34,6 +34,7 @@ final class App
         'selection.js' => 'application/javascript; charset=utf-8',
         'ui-core.js' => 'application/javascript; charset=utf-8',
         'playlist.js' => 'application/javascript; charset=utf-8',
+        'world-map.js' => 'application/javascript; charset=utf-8',
         'ui.css' => 'text/css; charset=utf-8',
         'lang.js' => 'application/javascript; charset=utf-8',
         'favicon.svg' => 'image/svg+xml',
@@ -322,6 +323,7 @@ final class App
         $days = [];
         $notice = null;
         $slideshow = null;
+        $showEntries = null; // en mode diaporama : photos et éléments spéciaux mêlés
         $mode = 'dir';
         $dateNav = []; // voisins datés du dossier courant (précédent / suivant)
         $crumbLabel = null;
@@ -337,18 +339,24 @@ final class App
             if ($saved === null) {
                 return self::text(404, $t['slideshow_not_found']);
             }
-            foreach ($saved['photos'] as $path) {
-                $photo = $gallery->photo($path);
+            $showEntries = []; // photos et éléments spéciaux (messages, changements de lieu), dans l'ordre de lecture
+            foreach ($saved['photos'] as $entry) {
+                if (is_array($entry)) {
+                    $showEntries[] = $entry;
+                    continue;
+                }
+                $photo = $gallery->photo($entry);
                 if ($photo !== null) {
                     $list[] = $photo;
+                    $showEntries[] = $photo;
                 }
             }
-            $missing = count($saved['photos']) - count($list);
+            $missing = count(Slideshows::paths($saved['photos'])) - count($list);
             $notice = $missing > 0 ? strtr($t['slideshow_missing'], ['{n}' => (string) $missing]) : null;
             $sections[] = ['heading' => null, 'date' => null, 'photos' => $list];
             $slideshow = [
                 'id' => $id, 'title' => $saved['title'], 'interval' => $saved['interval'], 'loop' => $saved['loop'], 'version' => $saved['version'],
-                'count' => count($list), 'paths' => $saved['photos'],
+                'count' => count($list), 'paths' => Slideshows::paths($saved['photos']),
             ];
             $cacheDirShow = self::cacheDir($gallery->root(), $options);
             $music = Music::tracks($store->playlistFile($id), $gallery, $server, $options, $cacheDirShow);
@@ -441,7 +449,11 @@ final class App
         $photos = [];
         $indexOf = [];
         $captions = Captions::forPhotos($list, self::cacheDir($gallery->root(), $options));
-        foreach ($list as $i => $photo) {
+        foreach ($showEntries ?? $list as $i => $photo) {
+            if (is_array($photo)) { // élément spécial : ni fichier ni vignette
+                $photos[] = self::specialView($photo, $t);
+                continue;
+            }
             [$tw, $th] = Thumbnailer::targetSize($photo->layout, $photo->width, $photo->height, $maxW, $maxH);
             $indexOf[spl_object_id($photo)] = $i;
             $photos[] = [
@@ -463,6 +475,7 @@ final class App
                 'alt' => $photo->alt($t, $captions[$photo->path] ?? null),
                 'altBase' => $photo->alt($t),
                 'caption' => $captions[$photo->path] ?? '',
+                'ts' => $photo->sortTime(),
             ];
         }
         $sectionsView = [];
@@ -592,6 +605,31 @@ final class App
         return $editor === true;
     }
 
+    /**
+     * Élément spécial d'un diaporama tel que le voient les scripts : « kind » vaut « message » ou « place » (jamais
+     * « image » ni « video »), sans chemin ni adresse de fichier.
+     *
+     * @param array<string, mixed> $entry élément normalisé par Slideshows::normalizeSpecial
+     * @param array<string, string> $t
+     * @return array<string, mixed>
+     */
+    private static function specialView(array $entry, array $t): array
+    {
+        if ($entry['type'] === 'message') {
+            $title = (string) $entry['title'];
+            $text = (string) $entry['text'];
+            return [
+                'kind' => 'message', 'title' => $title !== '' ? $title : $text, 'text' => $text, 'headline' => $title, 'seconds' => $entry['seconds'],
+                'bg' => $entry['bg'], 'alt' => trim($title . ($title !== '' && $text !== '' ? '. ' : '') . $text), 'name' => '',
+            ];
+        }
+        $label = Messages::fill($t['place_label'], ['from' => $entry['from']['name'], 'to' => $entry['to']['name']]);
+        return [
+            'kind' => 'place', 'title' => $label, 'from' => $entry['from'], 'to' => $entry['to'], 'seconds' => $entry['seconds'],
+            'alt' => Messages::fill($t['place_alt'], ['from' => $entry['from']['name'], 'to' => $entry['to']['name']]), 'name' => '',
+        ];
+    }
+
     private static function store(Gallery $gallery, array $options): Slideshows
     {
         return new Slideshows((string) ($options['slideshowDir'] ?? $gallery->root()));
@@ -619,7 +657,7 @@ final class App
             return self::update($server, $options);
         }
         $api = (string) ($get['api'] ?? '');
-        if (!in_array($api, ['save', 'delete', 'profiles', 'purge', 'create', 'add', 'files-delete', 'audio-save', 'upload', 'ping', 'duplicate', 'caption'], true)) {
+        if (!in_array($api, ['save', 'delete', 'profiles', 'purge', 'create', 'add', 'files-delete', 'audio-save', 'upload', 'ping', 'duplicate', 'caption', 'geocode'], true)) {
             return self::text(404, 'Page introuvable.');
         }
         if (!self::isEditor($options)) {
@@ -638,6 +676,12 @@ final class App
         $data = strlen($body) <= Slideshows::MAX_BYTES ? json_decode($body, true, 8) : null;
         if (!is_array($data)) {
             return self::json(400, ['error' => 'invalid']);
+        }
+        if ($api === 'geocode') { // recherche d'un lieu par son nom (éditeurs seulement ; la requête part du serveur)
+            $found = Geocoder::search(is_string($data['q'] ?? null) ? $data['q'] : '', Messages::negotiate($get, $server), is_callable($options['geocoder'] ?? null) ? $options['geocoder'] : null);
+            return isset($found['error'])
+                ? self::json($found['error'] === 'invalid' ? 400 : 502, ['error' => $found['error']])
+                : self::json(200, ['ok' => true, 'places' => $found]);
         }
         if ($api === 'profiles' || $api === 'purge') {
             return self::imageSettings($api, $data, $gallery, $options);

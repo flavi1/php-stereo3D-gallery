@@ -65,6 +65,9 @@ foreach ($modes as $displayMode) {
 <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13 -8z"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5l10 -10"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0z"/></symbol>
+<symbol id="i-message" viewBox="0 0 24 24"><path d="M4 21v-13a3 3 0 0 1 3 -3h10a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-9l-4 4"/><path d="M8 9h8"/><path d="M8 13h6"/></symbol>
+<symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 9l4 -4l4 4m-4 -4v14"/><path d="M21 15l-4 4l-4 -4m4 4v-14"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5l0 14"/><path d="M5 12l14 0"/></symbol>
 <symbol id="i-upload" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 9l5 -5l5 5"/><path d="M12 4l0 12"/></symbol>
 <symbol id="i-music" viewBox="0 0 24 24"><path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M9 17v-13h10v13"/><path d="M9 8h10"/></symbol>
@@ -166,6 +169,11 @@ foreach ($modes as $displayMode) {
                     <button type="button" role="tab" id="pl-tab-audio" aria-controls="pl-panel-audio" aria-selected="false" tabindex="-1" class="pl__tab"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-music"/></svg> <?= $e($t['pl_tab_audio']) ?> <span id="pl-count-audio" class="count"></span></button>
                 </div>
                 <div id="pl-panel-photos" role="tabpanel" aria-labelledby="pl-tab-photos" class="pl__panel" tabindex="-1">
+                    <div class="pl__tools" role="group" aria-label="<?= $e($t['pl_tools']) ?>">
+                        <button type="button" id="pl-add-message" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-message"/></svg> <?= $e($t['pl_add_message']) ?></button>
+                        <button type="button" id="pl-add-place" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-map-pin"/></svg> <?= $e($t['pl_add_place']) ?></button>
+                        <button type="button" id="pl-sort-date" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-sort"/></svg> <?= $e($t['pl_sort_date']) ?></button>
+                    </div>
                     <ol id="pl-photos" class="pl__list"></ol>
                     <p id="pl-photos-empty" class="pl__empty" hidden><?= $e($t['pl_empty']) ?></p>
                 </div>
@@ -356,6 +364,7 @@ foreach ($modes as $displayMode) {
             <svg id="viewer-svg" class="viewer__svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="viewer-alt">
                 <title id="viewer-alt"></title>
             </svg>
+            <div id="viewer-card" class="viewer__card" hidden></div>
             <p id="viewer-error" class="viewer__error" hidden></p>
             <button type="button" id="viewer-bigplay" class="viewer__bigplay" tabindex="-1" aria-hidden="true" hidden><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-video-play"/></svg></button>
             <div id="viewer-loading" class="viewer__loading" role="status" hidden><span class="viewer__spinner" aria-hidden="true"></span><span class="sr-only"><?= $e($t['loading']) ?></span></div>

@@ -53,6 +53,21 @@
         return tracks.reduce(function (sum, tr) { return sum + (isFinite(durations[tr.url]) ? durations[tr.url] : 0); }, 0);
     }
 
+    // Messages et changements de lieu : des éléments de la liste qui ne sont pas des fichiers (kind « message » ou « place »).
+    function isSpecial(p) { return p.kind === 'message' || p.kind === 'place'; }
+    function toSave(p) {
+        if (p.kind === 'message') { return { type: 'message', title: p.headline || '', text: p.text || '', seconds: p.seconds, bg: p.bg }; }
+        if (p.kind === 'place') { return { type: 'place', from: p.from, to: p.to, seconds: p.seconds }; }
+        return p.path;
+    }
+    function messageItem(headline, text, seconds, bg) {
+        var title = headline || text;
+        return { kind: 'message', headline: headline, text: text, seconds: seconds, bg: bg, title: title, alt: (headline && text) ? headline + '. ' + text : title, name: '' };
+    }
+    function placeItem(from, to, seconds) {
+        return { kind: 'place', from: from, to: to, seconds: seconds, title: fmt(t.place_label, { from: from.name, to: to.name }), alt: fmt(t.place_alt, { from: from.name, to: to.name }), name: '' };
+    }
+
     // ---------------------------------------------------------------- enregistrement automatique
 
     var stateEl = $('pl-save-state');
@@ -92,7 +107,7 @@
         if (dirty.show) {
             dirty.show = false;
             saving = true;
-            S.request('save', { id: show.id, version: version, title: $('pl-title').value.trim() || show.title, interval: interval, loop: loop, photos: photos.map(function (p) { return p.path; }) })
+            S.request('save', { id: show.id, version: version, title: $('pl-title').value.trim() || show.title, interval: interval, loop: loop, photos: photos.map(toSave) })
                 .then(function (result) {
                     if (!result.ok) { dirty.show = true; failed(result, flush); return; }
                     version = result.json.version;
@@ -187,7 +202,9 @@
         var text;
         var movies = 0;
         var stills = 0;
-        photos.forEach(function (p) { if (p.kind === 'video') { movies += p.duration || 0; } else { stills++; } });
+        photos.forEach(function (p) {
+            if (p.kind === 'video') { movies += p.duration || 0; } else if (isSpecial(p)) { movies += p.seconds || 0; } else { stills++; } // « movies » : durées propres (vidéos, messages, lieux)
+        });
         var each = stills > 0 ? Math.min(600, Math.max(1, Math.round((total - movies) / stills * 10) / 10)) : 0;
         if (interval === 0) {
             text = tracks.length === 0 ? t.pl_auto_needs_audio
@@ -468,12 +485,29 @@
             frame();
         }
 
-        return { render: render, removeItem: function (item) { var i = list.items().indexOf(item); if (i >= 0) { removeAt(i, true); } return i; } };
+        return { render: render, selection: function () { return selected.slice(); }, removeItem: function (item) { var i = list.items().indexOf(item); if (i >= 0) { removeAt(i, true); } return i; } };
     }
 
     // ---------------------------------------------------------------- photos
 
+    function specialNodes(item) {
+        var mark = S.el('span', 'pl__thumb pl__thumb--icon');
+        mark.appendChild(S.icon(item.kind === 'place' ? 'map-pin' : 'message'));
+        var text = S.el('span', 'pl__text');
+        text.appendChild(S.el('span', 'pl__name', item.title));
+        text.appendChild(S.el('span', 'pl__sub', (item.kind === 'place' ? t.item_place : t.item_message) + ' · ' + fmt(t.seconds_short, { n: item.seconds })));
+        var edit = S.el('button', 'iconbtn pl__edit');
+        edit.type = 'button';
+        edit.setAttribute('aria-label', fmt(t.item_edit_aria, { name: item.title }));
+        edit.title = t.item_edit;
+        edit.appendChild(S.icon('pencil'));
+        edit.addEventListener('click', function () { editItem(item); });
+        mark.addEventListener('click', function () { if (window.Stereo3DViewer) { window.Stereo3DViewer.open(photos.indexOf(item), false); } });
+        return [mark, text, edit];
+    }
+
     function photoNodes(photo) {
+        if (isSpecial(photo)) { return specialNodes(photo); }
         var index = photos.indexOf(photo);
         var open = S.el('button', 'pl__thumb' + (photo.crop ? ' pl__thumb--crop-' + photo.crop : ''));
         open.type = 'button';
@@ -508,6 +542,261 @@
         playFrom: function (i) { if (window.Stereo3DViewer) { window.Stereo3DViewer.open(i, true); } },
         emptyFocus: $('pl-title'),
         name: function (p) { return p.title; }
+    });
+
+
+    // ---------------------------------------------------------------- insérer un message, un changement de lieu ; trier par date
+
+    function labelled(id, text, input, hint) {
+        var field = S.el('div', 'dlg__field');
+        var label = S.el('label', '', text);
+        label.setAttribute('for', id);
+        input.id = id;
+        field.appendChild(label);
+        field.appendChild(input);
+        if (hint) { field.appendChild(S.el('p', 'dlg__hint', hint)); }
+        return field;
+    }
+
+    function numberInput(value, min, max) {
+        var input = S.el('input');
+        input.type = 'number';
+        input.min = String(min);
+        input.max = String(max);
+        input.step = '1';
+        input.value = String(value);
+        return input;
+    }
+
+    function parseSeconds(input) {
+        var n = parseFloat(String(input.value).replace(',', '.'));
+        return isFinite(n) ? Math.max(1, Math.min(120, Math.round(n * 10) / 10)) : NaN;
+    }
+
+    // Ouvre la boîte tant que les valeurs saisies sont refusées par spec.read() (qui rend { error } ou { item }).
+    function editDialog(spec) {
+        return S.modal({
+            title: spec.title, body: spec.body,
+            buttons: [{ label: t.cancel, value: false }, { label: spec.confirm, value: true, kind: 'primary', icon: 'check' }],
+            onOpen: function (dialog) {
+                if (spec.focus) { spec.focus.focus(); }
+                if (spec.enter) {
+                    dialog.addEventListener('keydown', function (event) {
+                        if (event.key === 'Enter' && event.target.tagName === 'INPUT' && event.target.type !== 'button') {
+                            event.preventDefault();
+                            var ok = dialog.querySelector('.btn--primary');
+                            if (ok) { ok.click(); }
+                        }
+                    });
+                }
+            }
+        }).then(function (ok) {
+            if (!ok) { return null; }
+            var res = spec.read();
+            if (res.error) { S.toast(res.error); return editDialog(spec); }
+            return res.item;
+        });
+    }
+
+    function askMessage(current) {
+        var body = S.el('div');
+        var title = S.el('input');
+        title.type = 'text';
+        title.maxLength = 120;
+        title.value = current ? current.headline : '';
+        var text = S.el('textarea');
+        text.rows = 4;
+        text.maxLength = 600;
+        text.value = current ? current.text : '';
+        var seconds = numberInput(current ? current.seconds : 6, 1, 120);
+        var bg = S.el('select');
+        ['dark', 'light', 'black', 'white'].forEach(function (name) {
+            var option = S.el('option', '', t['bg_' + name]);
+            option.value = name;
+            bg.appendChild(option);
+        });
+        bg.value = current ? current.bg : 'dark';
+        body.appendChild(labelled('msg-title', t.msg_title, title));
+        body.appendChild(labelled('msg-text', t.msg_text, text));
+        body.appendChild(labelled('msg-seconds', t.msg_seconds, seconds));
+        body.appendChild(labelled('msg-bg', t.msg_bg, bg));
+        return editDialog({
+            title: current ? t.msg_title_edit : t.msg_title_new, confirm: current ? t.msg_save : t.msg_add, body: body, focus: title, enter: true,
+            read: function () {
+                var headline = title.value.replace(/\s+/g, ' ').trim();
+                var description = text.value.replace(/\r\n/g, '\n').trim();
+                var s = parseSeconds(seconds);
+                if (!headline && !description) { return { error: t.msg_empty }; }
+                if (!isFinite(s)) { return { error: t.msg_seconds }; }
+                return { item: messageItem(headline, description, s, bg.value) };
+            }
+        });
+    }
+
+    // Un lieu : nom + latitude/longitude. « Rechercher » interroge le serveur (OpenStreetMap) ; sans réponse, on saisit à la main.
+    function pointFields(prefix, legend, point) {
+        var set = S.el('fieldset', 'dlg__group');
+        set.appendChild(S.el('legend', '', legend));
+        var name = S.el('input');
+        name.type = 'text';
+        name.maxLength = 80;
+        name.value = point ? point.name : '';
+        var lat = S.el('input');
+        lat.type = 'text';
+        lat.setAttribute('inputmode', 'decimal');
+        lat.value = point ? String(point.lat) : '';
+        var lon = S.el('input');
+        lon.type = 'text';
+        lon.setAttribute('inputmode', 'decimal');
+        lon.value = point ? String(point.lon) : '';
+        var row = S.el('div', 'dlg__row');
+        row.appendChild(labelled(prefix + '-name', t.place_name, name));
+        var search = S.el('button', 'btn');
+        search.type = 'button';
+        search.textContent = t.place_search;
+        row.appendChild(search);
+        set.appendChild(row);
+        var pick = S.el('select');
+        pick.setAttribute('aria-label', t.place_pick);
+        pick.hidden = true;
+        var status = S.el('p', 'dlg__hint');
+        status.setAttribute('role', 'status');
+        set.appendChild(pick);
+        set.appendChild(status);
+        var coords = S.el('div', 'dlg__row dlg__row--2');
+        coords.appendChild(labelled(prefix + '-lat', t.place_lat, lat));
+        coords.appendChild(labelled(prefix + '-lon', t.place_lon, lon));
+        set.appendChild(coords);
+        var found = [];
+        function choose() {
+            var hit = found[pick.selectedIndex];
+            if (!hit) { return; }
+            name.value = hit.name;
+            lat.value = String(hit.lat);
+            lon.value = String(hit.lon);
+        }
+        pick.addEventListener('change', choose);
+        function run() {
+            var q = name.value.trim();
+            if (!q) { name.focus(); return; }
+            status.textContent = t.place_searching;
+            pick.hidden = true;
+            S.request('geocode', { q: q }).then(function (result) {
+                if (!result.ok) { status.textContent = result.json && result.json.error === 'unavailable' ? t.place_unavailable : S.errorText(result); return; }
+                found = result.json.places || [];
+                pick.textContent = '';
+                if (!found.length) { status.textContent = t.place_none; return; }
+                found.forEach(function (hit) { var o = S.el('option', '', hit.label); pick.appendChild(o); });
+                pick.hidden = false;
+                choose();
+                status.textContent = fmt(t.place_found, { n: found.length });
+            }, function () { status.textContent = t.error_network; });
+        }
+        search.addEventListener('click', run);
+        name.addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); run(); } });
+        return {
+            node: set, focus: name,
+            read: function () {
+                var la = parseFloat(String(lat.value).replace(',', '.'));
+                var lo = parseFloat(String(lon.value).replace(',', '.'));
+                var n = name.value.replace(/\s+/g, ' ').trim();
+                if (!n || !isFinite(la) || !isFinite(lo) || la < -90 || la > 90 || lo < -180 || lo > 180) { return null; }
+                return { name: n, lat: Math.round(la * 10000) / 10000, lon: Math.round(lo * 10000) / 10000 };
+            }
+        };
+    }
+
+    function askPlace(current, defaultFrom) {
+        var body = S.el('div');
+        var from = pointFields('place-from', t.place_from, current ? current.from : defaultFrom);
+        var to = pointFields('place-to', t.place_to, current ? current.to : null);
+        var seconds = numberInput(current ? current.seconds : 8, 1, 120);
+        body.appendChild(from.node);
+        body.appendChild(to.node);
+        body.appendChild(labelled('place-seconds', t.msg_seconds, seconds));
+        return editDialog({
+            title: current ? t.place_title_edit : t.place_title_new, confirm: current ? t.msg_save : t.msg_add, body: body, focus: current || defaultFrom ? to.focus : from.focus,
+            read: function () {
+                var a = from.read();
+                var b = to.read();
+                var s = parseSeconds(seconds);
+                if (!a || !b) { return { error: t.place_invalid }; }
+                if (!isFinite(s)) { return { error: t.msg_seconds }; }
+                return { item: placeItem(a, b, s) };
+            }
+        });
+    }
+
+    function insertAt() { // après la dernière ligne sélectionnée, sinon à la fin
+        var sel = photoList.selection();
+        var last = -1;
+        sel.forEach(function (it) { last = Math.max(last, photos.indexOf(it)); });
+        return last >= 0 ? last + 1 : photos.length;
+    }
+
+    function insertItem(item, index) {
+        photos = photos.slice();
+        photos.splice(index, 0, item);
+        schedule('show');
+        summary();
+        photoList.render(function (rows) { var edit = rows[index] && rows[index].querySelector('.pl__edit'); if (edit) { edit.focus(); } });
+        S.announce(t.item_added);
+    }
+
+    function editItem(item) {
+        var at = photos.indexOf(item);
+        if (at < 0) { return; }
+        var asked = item.kind === 'place' ? askPlace(item, null) : askMessage(item);
+        asked.then(function (changed) {
+            if (!changed) { return; }
+            var now = photos.indexOf(item);
+            if (now < 0) { return; }
+            photos = photos.slice();
+            photos[now] = changed;
+            schedule('show');
+            summary();
+            photoList.render(function (rows) { var edit = rows[now] && rows[now].querySelector('.pl__edit'); if (edit) { edit.focus(); } });
+        });
+    }
+
+    $('pl-add-message').addEventListener('click', function () {
+        var at = insertAt();
+        askMessage(null).then(function (item) { if (item) { insertItem(item, Math.min(at, photos.length)); } });
+    });
+
+    $('pl-add-place').addEventListener('click', function () {
+        var at = insertAt();
+        var from = null; // le départ reprend l'arrivée du dernier changement de lieu qui précède
+        for (var i = Math.min(at, photos.length) - 1; i >= 0; i--) {
+            if (photos[i].kind === 'place') { from = photos[i].to; break; }
+        }
+        askPlace(null, from).then(function (item) { if (item) { insertItem(item, Math.min(at, photos.length)); } });
+    });
+
+    // Tri chronologique : chaque photo ou vidéo emporte avec elle les messages et lieux qui la suivent ; ceux qui ouvrent la liste restent en tête.
+    function sortedByDate(list) {
+        var head = [];
+        var groups = [];
+        list.forEach(function (p, i) {
+            if (isSpecial(p)) { (groups.length ? groups[groups.length - 1].items : head).push(p); return; }
+            groups.push({ ts: p.ts || 0, at: i, items: [p] });
+        });
+        groups.sort(function (a, b) { return a.ts - b.ts || a.at - b.at; });
+        return groups.reduce(function (acc, g) { return acc.concat(g.items); }, head);
+    }
+
+    $('pl-sort-date').addEventListener('click', function () {
+        var before = photos.slice();
+        var after = sortedByDate(before);
+        if (after.every(function (p, i) { return p === before[i]; })) { S.toast(t.sort_already); return; }
+        S.confirm({ title: t.sort_title, text: t.sort_text, confirmLabel: t.sort_confirm, icon: 'sort' }).then(function (yes) {
+            if (!yes) { return; }
+            photos = after;
+            schedule('show');
+            summary();
+            photoList.render();
+            S.toast(t.sort_done, { actions: [{ label: t.pl_undo, onClick: function () { photos = before; schedule('show'); summary(); photoList.render(); } }] });
+        });
     });
 
     // ---------------------------------------------------------------- audio

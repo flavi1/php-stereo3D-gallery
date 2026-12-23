@@ -37,7 +37,7 @@
     var el = {
         stage: $('viewer-stage'), svg: $('viewer-svg'), alt: $('viewer-alt'), error: $('viewer-error'), loading: $('viewer-loading'),
         title: $('viewer-title'), top: $('viewer-top'), bottom: $('viewer-bottom'),
-        close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'), dlFormat: $('viewer-download-format'), dlMore: $('viewer-download-more'), dlSplit: $('viewer-download-split'), music: $('viewer-music'), remove: $('viewer-remove'),
+        close: $('viewer-close'), settingsBtn: $('viewer-settings'), download: $('viewer-download'), dlFormat: $('viewer-download-format'), dlMore: $('viewer-download-more'), dlSplit: $('viewer-download-split'), music: $('viewer-music'), card: $('viewer-card'), remove: $('viewer-remove'),
         fullscreen: $('viewer-fullscreen'), prev: $('viewer-prev'), next: $('viewer-next'),
         play: $('viewer-play'), playIcon: $('viewer-play-icon'), slower: $('viewer-slower'),
         faster: $('viewer-faster'), interval: $('viewer-interval'),
@@ -175,7 +175,9 @@
             // Les vidéos sont lues jusqu'au bout : leur durée est retirée de l'audio, le reste est réparti sur les photos fixes.
             var movies = 0;
             var stills = 0;
-            photos.forEach(function (p) { if (p.kind === 'video') { movies += p.duration || 0; } else { stills++; } });
+            photos.forEach(function (p) {
+                if (p.kind === 'video') { movies += p.duration || 0; } else if (isCard(p)) { movies += p.seconds || 0; } else { stills++; } // un message ou un lieu garde sa durée propre
+            });
             auto.seconds = total > 0 && stills > 0 ? Math.min(600, Math.max(1, Math.round((total - movies) / stills * 10) / 10)) : 0;
             updateInterval();
             if (state.playing) { schedule(); }
@@ -417,6 +419,7 @@
         var vw = el.stage.clientWidth;
         var vh = el.stage.clientHeight;
         if (!cur || !vw || !vh) { return; }
+        if (cur.kind === 'card') { layoutCard(); return; }
         el.svg.setAttribute('viewBox', '0 0 ' + vw + ' ' + vh);
         var rects = L.eyeRects(cur.photo.layout, cur.w, cur.h);
         // une image 2D n'a qu'une vue : l'anaglyphe n'a rien à séparer, on l'affiche telle quelle (sans coloration)
@@ -474,6 +477,210 @@
         placeEye('left', dest.left, srcLeft);
         placeEye('right', dest.right, srcRight);
         syncVideos([dest.left ? eyes.left.video : null, dest.right ? eyes.right.video : null].filter(Boolean));
+    }
+
+
+    // ---------------------------------------------------------------- messages et changements de lieu
+
+    function isCard(photo) { return !!photo && (photo.kind === 'message' || photo.kind === 'place'); }
+
+    var cardRun = { raf: 0, start: 0, anims: [], mapWaiting: false };
+    var SVG_NS = 'http://www.w3.org/2000/svg';
+    var WORLD_URL = '?asset=world-map.js&v=1';
+
+    function svgEl(name, attrs, parent) {
+        var node = document.createElementNS(SVG_NS, name);
+        Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+        if (parent) { parent.appendChild(node); }
+        return node;
+    }
+
+    function stopCard() {
+        window.cancelAnimationFrame(cardRun.raf);
+        cardRun.raf = 0;
+        cardRun.anims = [];
+    }
+
+    function hideCard() {
+        stopCard();
+        cardRun.start = 0;
+        if (el.card) { el.card.hidden = true; el.card.textContent = ''; }
+    }
+
+    // La carte du monde (assez lourde) ne se charge que lorsqu'un changement de lieu est affiché.
+    function withWorld(callback) {
+        if (window.S3DWorld) { callback(); return; }
+        if (cardRun.mapWaiting) { return; }
+        cardRun.mapWaiting = true;
+        var script = document.createElement('script');
+        script.src = WORLD_URL;
+        script.onload = function () { cardRun.mapWaiting = false; callback(); };
+        script.onerror = function () { cardRun.mapWaiting = false; callback(); }; // sans carte : seuls le tracé et les noms s'affichent
+        document.head.appendChild(script);
+    }
+
+    function showCard(entry) {
+        el.card.hidden = false;
+        el.card.setAttribute('role', 'img');
+        el.card.setAttribute('aria-label', entry.photo.alt || entry.photo.title || '');
+        cardRun.start = 0;
+        if (entry.photo.kind === 'place') {
+            layoutCard();
+            withWorld(function () { if (state.current === entry) { cardRun.start = 0; layoutCard(); } });
+        } else {
+            layoutCard();
+        }
+    }
+
+    function messagePage(photo) {
+        var page = document.createElement('div');
+        page.className = 'card__page card__page--' + (photo.bg || 'dark');
+        var box = document.createElement('div');
+        box.className = 'card__box';
+        if (photo.headline) { var h = document.createElement('p'); h.className = 'card__title'; h.textContent = photo.headline; box.appendChild(h); }
+        if (photo.text) { var d = document.createElement('p'); d.className = 'card__text'; d.textContent = photo.text; box.appendChild(d); }
+        page.appendChild(box);
+        return page;
+    }
+
+    // Plan fixe en dixièmes de degré (x = (longitude + 180) × 10, y = (90 − latitude) × 10), le départ et l'arrivée
+    // pris par le plus court chemin : au-delà de l'antiméridien, l'arrivée est décalée d'un tour de carte.
+    function mapGeometry(photo, aspect) {
+        var a = { x: (photo.from.lon + 180) * 10, y: (90 - photo.from.lat) * 10 };
+        var b = { x: (photo.to.lon + 180) * 10, y: (90 - photo.to.lat) * 10 };
+        if (b.x - a.x > 1800) { b.x -= 3600; } else if (a.x - b.x > 1800) { b.x += 3600; }
+        var dx = b.x - a.x;
+        var dy = b.y - a.y;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        var mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        // courbe en arc, bombée vers le nord
+        var nx = -dy / (dist || 1);
+        var ny = dx / (dist || 1);
+        if (ny > 0) { nx = -nx; ny = -ny; }
+        var bulge = dist * 0.18;
+        var ctrl = { x: mid.x + nx * bulge, y: mid.y + ny * bulge };
+        var minX = Math.min(a.x, b.x, ctrl.x);
+        var maxX = Math.max(a.x, b.x, ctrl.x);
+        var minY = Math.min(a.y, b.y, ctrl.y);
+        var maxY = Math.max(a.y, b.y, ctrl.y);
+        var w = Math.max((maxX - minX) * 1.7, 300);
+        var h = Math.max((maxY - minY) * 1.7, 150);
+        if (w / h < aspect) { w = h * aspect; } else { h = w / aspect; }
+        if (w > 3600) { w = 3600; h = w / aspect; }
+        var cx = (minX + maxX) / 2;
+        var cy = (minY + maxY) / 2;
+        var x0 = cx - w / 2;
+        var y0 = Math.max(0, Math.min(1800 - h, cy - h / 2));
+        var points = [];
+        for (var i = 0; i <= 120; i++) {
+            var u = i / 120;
+            var m = 1 - u;
+            points.push([m * m * a.x + 2 * m * u * ctrl.x + u * u * b.x, m * m * a.y + 2 * m * u * ctrl.y + u * u * b.y]);
+        }
+        return { a: a, b: b, view: { x: x0, y: y0, w: w, h: h }, points: points };
+    }
+
+    function placePage(photo, width, height) {
+        var page = document.createElement('div');
+        page.className = 'card__page card__page--map';
+        var g = mapGeometry(photo, width / height);
+        var unit = g.view.h / 100; // 1 % de la hauteur visible
+        var svg = svgEl('svg', { viewBox: [g.view.x, g.view.y, g.view.w, g.view.h].join(' '), preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true', focusable: 'false', 'class': 'card__map' });
+        svgEl('rect', { x: g.view.x - 4000, y: -2000, width: g.view.w + 8000, height: 6000, 'class': 'card__sea' }, svg);
+        if (window.S3DWorld) {
+            var W = window.S3DWorld;
+            [-3600, 0, 3600].forEach(function (dx) {
+                if (g.view.x + g.view.w < dx || g.view.x > dx + 3600) { return; }
+                var land = svgEl('path', { d: W.land, 'class': 'card__land', transform: 'translate(' + dx + ' 0)', 'stroke-width': (unit * 0.12).toFixed(2) }, svg);
+                void land;
+                svgEl('path', { d: W.borders, 'class': 'card__borders', transform: 'translate(' + dx + ' 0)', 'stroke-width': (unit * 0.08).toFixed(2) }, svg);
+            });
+        }
+        var trail = svgEl('path', { d: '', 'class': 'card__trail', 'stroke-width': (unit * 0.7).toFixed(2), 'stroke-linecap': 'round', 'stroke-dasharray': '0 ' + (unit * 1.9).toFixed(2) }, svg);
+        var r = unit * 1.1;
+        svgEl('circle', { cx: g.a.x, cy: g.a.y, r: r, 'class': 'card__from', 'stroke-width': (unit * 0.45).toFixed(2) }, svg);
+        var to = svgEl('circle', { cx: g.b.x, cy: g.b.y, r: r, 'class': 'card__to' }, svg);
+        to.setAttribute('display', 'none');
+        var head = svgEl('circle', { cx: g.a.x, cy: g.a.y, r: r * 0.8, 'class': 'card__head' }, svg);
+        var fs = (unit * 3.4).toFixed(2);
+        var la = svgEl('text', { x: g.a.x, y: g.a.y - r * 2, 'text-anchor': 'middle', 'font-size': fs, 'stroke-width': (unit * 0.9).toFixed(2), 'class': 'card__label' }, svg);
+        la.textContent = photo.from.name;
+        var lb = svgEl('text', { x: g.b.x, y: g.b.y - r * 2, 'text-anchor': 'middle', 'font-size': fs, 'stroke-width': (unit * 0.9).toFixed(2), 'class': 'card__label' }, svg);
+        lb.textContent = photo.to.name;
+        lb.setAttribute('display', 'none');
+        page.appendChild(svg);
+        cardRun.anims.push({ points: g.points, trail: trail, head: head, to: to, lb: lb, seconds: photo.seconds });
+        return page;
+    }
+
+    // Une page est dessinée à la taille de la scène ; en 3D elle est reprise une fois par œil, réduite comme le veut le mode
+    // (côte à côte : écrasée de moitié en largeur, haut/bas : en hauteur, vision parallèle : réduite de moitié).
+    function layoutCard() {
+        var cur = state.current;
+        if (!cur || cur.kind !== 'card' || !el.card) { return; }
+        var photo = cur.photo;
+        var vw = el.stage.clientWidth;
+        var vh = el.stage.clientHeight;
+        if (!vw || !vh) { return; }
+        var started = cardRun.start;
+        stopCard();
+        el.card.textContent = '';
+        var mode = state.mode;
+        var panes = [];
+        if (mode === 'sbs') { panes = [{ x: 0, y: 0, w: vw / 2, h: vh, sx: 0.5, sy: 1 }, { x: vw / 2, y: 0, w: vw / 2, h: vh, sx: 0.5, sy: 1 }]; }
+        else if (mode === 'tab') { panes = [{ x: 0, y: 0, w: vw, h: vh / 2, sx: 1, sy: 0.5 }, { x: 0, y: vh / 2, w: vw, h: vh / 2, sx: 1, sy: 0.5 }]; }
+        else if (mode === 'parallel') { panes = [{ x: 0, y: 0, w: vw / 2, h: vh, sx: 0.5, sy: 0.5 }, { x: vw / 2, y: 0, w: vw / 2, h: vh, sx: 0.5, sy: 0.5 }]; }
+        else { panes = [{ x: 0, y: 0, w: vw, h: vh, sx: 1, sy: 1 }]; }
+        var unit = Math.min(vw / 28, vh / 15.75);
+        panes.forEach(function (spec) {
+            var pane = document.createElement('div');
+            pane.className = 'card__pane';
+            pane.style.left = spec.x + 'px';
+            pane.style.top = spec.y + 'px';
+            pane.style.width = spec.w + 'px';
+            pane.style.height = spec.h + 'px';
+            var page = photo.kind === 'place' ? placePage(photo, vw, vh) : messagePage(photo);
+            page.style.width = vw + 'px';
+            page.style.height = vh + 'px';
+            page.style.setProperty('--u', unit.toFixed(2) + 'px');
+            // en vision parallèle, la page réduite est centrée dans sa moitié ; sinon elle remplit la sienne
+            var offsetY = spec.sy === 0.5 && spec.sx === 0.5 ? (spec.h - vh * 0.5) / 2 : 0;
+            page.style.transform = 'translate(0px, ' + offsetY + 'px) scale(' + spec.sx + ', ' + spec.sy + ')';
+            pane.appendChild(page);
+            el.card.appendChild(pane);
+        });
+        if (photo.kind === 'place' && cardRun.anims.length) { runTrail(started); }
+    }
+
+    function easeInOut(u) { return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; }
+
+    function drawTrail(progress) {
+        cardRun.anims.forEach(function (a) {
+            var last = Math.max(1, Math.round(progress * (a.points.length - 1)));
+            var d = 'M' + a.points[0][0].toFixed(1) + ' ' + a.points[0][1].toFixed(1);
+            for (var i = 1; i <= last; i++) { d += 'L' + a.points[i][0].toFixed(1) + ' ' + a.points[i][1].toFixed(1); }
+            a.trail.setAttribute('d', d);
+            var p = a.points[last];
+            a.head.setAttribute('cx', p[0].toFixed(1));
+            a.head.setAttribute('cy', p[1].toFixed(1));
+            var done = progress >= 1;
+            a.head.setAttribute('display', done ? 'none' : 'inline');
+            a.to.setAttribute('display', done ? 'inline' : 'none');
+            a.lb.setAttribute('display', progress > 0.85 ? 'inline' : 'none');
+        });
+    }
+
+    function runTrail(started) {
+        var seconds = cardRun.anims[0].seconds || 8;
+        var travel = Math.max(1, seconds * 0.7) * 1000; // le dernier tiers laisse la carte affichée
+        if (!motionOk()) { drawTrail(1); return; }
+        if (!cardRun.start) { cardRun.start = started || window.performance.now(); }
+        var frame = function (now) {
+            var u = Math.min(1, Math.max(0, (now - cardRun.start) / travel));
+            drawTrail(easeInOut(u));
+            cardRun.raf = u < 1 ? window.requestAnimationFrame(frame) : 0;
+        };
+        cardRun.raf = window.requestAnimationFrame(frame);
     }
 
     function setImage(entry) {
@@ -698,6 +905,9 @@
     }
 
     function load(index) {
+        if (isCard(photos[index])) { // message ou changement de lieu : rien à charger
+            return Promise.resolve({ photo: photos[index], kind: 'card', w: 1600, h: 900 });
+        }
         if (cache.has(index)) {
             var hit = cache.get(index);
             cache.delete(index); // ré-insertion : plus récent
@@ -794,6 +1004,8 @@
 
     // Le choix de format n'a de sens que pour une photo 3D : une vidéo ou une image 2D se télécharge telle quelle.
     function updateDownloadChoice(photo) {
+        el.dlSplit.hidden = isCard(photo); // pas de fichier à télécharger pour un message ou un lieu
+        if (isCard(photo)) { return; }
         var single = photo.kind === 'video' || photo.layout === '2d';
         el.dlFormat.hidden = single;
         el.dlMore.hidden = single;
@@ -912,6 +1124,7 @@
         el.stage.setAttribute('aria-busy', 'true');
         el.error.hidden = true;
         resetVideos();
+        hideCard();
         state.current = null; // pas de rendu d'une ancienne vidéo pendant le chargement
         cancelLoadsExcept(index);
         var waiting = !cache.has(index);
@@ -919,17 +1132,27 @@
         el.svg.setAttribute('display', waiting ? 'none' : 'inline'); // pas d'ancienne photo derrière l'animation
         updateVideoUI();
         updateHash(photo);
-        el.download.href = photo.url;
+        ['viewer-caption', 'viewer-add'].forEach(function (id) { var b = $(id); if (b) { b.hidden = isCard(photo); } });
+        if (!isCard(photo)) {
+            el.download.href = photo.url;
+            el.download.setAttribute('download', downloadName(photo));
+        }
         updateDownloadChoice(photo);
-        el.download.setAttribute('download', downloadName(photo));
         load(index).then(function (entry) {
             if (token !== state.token) { return; }
             state.current = entry;
             el.loading.hidden = true;
-            el.svg.removeAttribute('display');
-            setImage(entry);
-            render();
-            slideIn();
+            if (entry.kind === 'card') {
+                el.svg.setAttribute('display', 'none');
+                showCard(entry);
+                state.slideDir = null;
+                endSwipe();
+            } else {
+                el.svg.removeAttribute('display');
+                setImage(entry);
+                render();
+                slideIn();
+            }
             updateVideoUI();
             if (entry.kind === 'video' && state.playing) { playVideo(); } // diaporama : la vidéo démarre seule
             el.stage.removeAttribute('aria-busy');
@@ -1003,7 +1226,8 @@
             // Une vidéo en lecture n'a pas de minuterie : c'est sa fin (onVideoEnded) qui fait avancer. Si elle ne démarre
             // pas (lecture refusée, en pause), elle reste affichée tant qu'on ne la lance pas.
             if (isMovie()) { return; }
-            playTimer = window.setTimeout(function () { go(1); }, intervalSeconds() * 1000);
+            var own = state.current && isCard(state.current.photo) ? state.current.photo.seconds : 0; // message / lieu : sa propre durée
+            playTimer = window.setTimeout(function () { go(1); }, (own > 0 ? own : intervalSeconds()) * 1000);
         }
     }
 
@@ -1366,7 +1590,7 @@
     function hashFor(photo) { return '#photo=' + encodeURIComponent(photo.path); }
 
     function updateHash(photo) {
-        if (!isOpen()) { return; }
+        if (!isOpen() || !photo.path) { return; }
         try { history.replaceState(history.state, '', hashFor(photo)); } catch (e) { /* ignoré */ }
     }
 
@@ -1413,6 +1637,7 @@
         state.playing = false;
         userPaused = false; // pause et arrêt ne valent que pour cette visite
         setMusicPanel(false, false);
+        hideCard();
         resetVideos();
         syncMusic();
         state.token++;

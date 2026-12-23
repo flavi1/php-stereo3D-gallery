@@ -848,6 +848,42 @@ $nd = json_decode((string) $mk('duplicate', ['id' => $nl['id'], 'title' => 'Sans
 same(false, $ps->load($nd['id'])['loop'], 'duplicate : conserve l’arrêt en fin de lecture');
 $r = $mk('add', ['id' => 'via-create', 'paths' => ['2026/12/05/10_01_00.jpg']]);
 same([200, 0, 1], [$r->status, json_decode((string) $r->body, true)['added'] ?? null, json_decode((string) $r->body, true)['skipped'] ?? null], 'API add : doublon ignoré');
+// Messages et changements de lieu dans un diaporama
+$msg = ['type' => 'message', 'title' => 'Jour 2', 'text' => "Départ à l'aube\nvers Rome", 'seconds' => 7, 'bg' => 'light'];
+$plc = ['type' => 'place', 'from' => ['name' => 'Lyon', 'lat' => 45.764, 'lon' => 4.8357], 'to' => ['name' => 'Rome', 'lat' => 41.9028, 'lon' => 12.4964], 'seconds' => 9];
+$r = $mk('create', ['title' => 'Avec éléments', 'photos' => ['2026/12/05/10_01_00.jpg', $msg, $plc, '2026/12/05/10_01_00.jpg', ['type' => 'message', 'title' => 'Fin', 'text' => '']]]);
+$withItems = json_decode((string) $r->body, true);
+same(200, $r->status, 'diaporama avec message et lieu : créé');
+$loaded = $ps->load($withItems['id'] ?? 'x');
+same(['2026/12/05/10_01_00.jpg', $msg, $plc, ['type' => 'message', 'title' => 'Fin', 'text' => '', 'seconds' => 6, 'bg' => 'dark']], $loaded['photos'] ?? null, 'éléments conservés dans l’ordre (valeurs par défaut, doublon de photo ignoré)');
+same(1, $ps->all()[array_search($withItems['id'], array_column($ps->all(), 'id'), true)]['count'], 'compte du diaporama : photos seulement');
+foreach ([
+    'message vide' => ['type' => 'message', 'title' => '', 'text' => ''],
+    'durée hors limites' => ['type' => 'message', 'title' => 'x', 'seconds' => 500],
+    'fond inconnu' => ['type' => 'message', 'title' => 'x', 'bg' => 'rouge'],
+    'latitude hors limites' => ['type' => 'place', 'from' => ['name' => 'A', 'lat' => 91, 'lon' => 0], 'to' => ['name' => 'B', 'lat' => 0, 'lon' => 0]],
+    'lieu sans nom' => ['type' => 'place', 'from' => ['name' => '', 'lat' => 1, 'lon' => 0], 'to' => ['name' => 'B', 'lat' => 0, 'lon' => 0]],
+    'type inconnu' => ['type' => 'script', 'title' => 'x'],
+] as $label => $bad) {
+    same(400, $mk('create', ['title' => 'Mauvais', 'photos' => ['2026/12/05/10_01_00.jpg', $bad]])->status, "élément refusé : $label");
+}
+same(422, $mk('create', ['title' => 'Que des messages', 'photos' => [$msg]])->status, 'pas de diaporama sans aucune photo');
+$page = App::respond(['show' => $withItems['id']], ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'galerie.test', 'REQUEST_URI' => '/'], $pg, $pgo);
+preg_match('#<script type="application/json" id="gallery-data">(.*?)</script>#s', (string) $page->body, $pm2);
+$pd2 = json_decode(html_entity_decode($pm2[1] ?? '{}'), true) ?: [];
+same(['image', 'message', 'place'], array_slice(array_column($pd2['photos'] ?? [], 'kind'), 0, 3), 'page du diaporama : éléments mêlés aux photos, dans l’ordre');
+same(['Lyon → Rome', 'Jour 2'], [$pd2['photos'][2]['title'] ?? null, $pd2['photos'][1]['title'] ?? null], 'page du diaporama : titres des éléments');
+check(isset($pd2['photos'][0]['ts']) && $pd2['photos'][0]['ts'] === mktime(10, 1, 0, 12, 5, 2026), 'chaque photo porte son instant de prise de vue (« ts »)');
+same(1, substr_count((string) $page->body, 'class="thumb'), 'page du diaporama : pas de vignette pour les éléments spéciaux');
+$ad = $mk('add', ['id' => $withItems['id'], 'paths' => ['2026/12/05/10_02_00.jpg']]);
+same(['2026/12/05/10_01_00.jpg', $msg, $plc], array_slice($ps->load($withItems['id'])['photos'], 0, 3), 'ajout de photos : les éléments restent en place');
+// recherche d'un lieu (réseau simulé)
+$fakeNet = static fn (string $url): ?string => str_contains($url, 'q=Lyon') ? json_encode([['name' => 'Lyon', 'display_name' => 'Lyon, Rhône, France', 'lat' => '45.7578', 'lon' => '4.8320']]) : null;
+$r = $mk('geocode', ['q' => 'Lyon'], ['geocoder' => $fakeNet]);
+same([200, 'Lyon', 45.7578, 4.832], [$r->status, json_decode((string) $r->body, true)['places'][0]['name'] ?? null, json_decode((string) $r->body, true)['places'][0]['lat'] ?? null, json_decode((string) $r->body, true)['places'][0]['lon'] ?? null], 'API geocode : lieu trouvé');
+same(502, $mk('geocode', ['q' => 'Inconnu'], ['geocoder' => $fakeNet])->status, 'API geocode : service indisponible = 502');
+same(400, $mk('geocode', ['q' => '  '], ['geocoder' => $fakeNet])->status, 'API geocode : requête vide refusée');
+same(403, $mk('geocode', ['q' => 'Lyon'], ['geocoder' => $fakeNet, 'editor' => false])->status, 'API geocode : visiteur refusé');
 $r = $mk('save', ['id' => 'via-create', 'version' => 'perime', 'title' => 'Via create', 'photos' => ['2026/12/05/10_01_00.jpg']]);
 same(409, $r->status, 'API save : conflit 409');
 $r = $mk('audio-save', ['id' => 'via-create', 'entries' => ['musique/a.mp3']]);

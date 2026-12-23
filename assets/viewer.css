@@ -384,3 +384,24 @@ body.has-selbar .totop { bottom: 5.5rem; }
 
 .badge--video .ic { width: 1.1em; height: 1.1em; }
 .badge__time:empty { display: none; }
+
+/* ---- messages et changements de lieu insérés dans un diaporama */
+.viewer__card { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.viewer__card[hidden] { display: none; }
+.card__pane { position: absolute; overflow: hidden; }
+.card__page { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.card__box { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * .9); padding: calc(var(--u) * 2); text-align: center; box-sizing: border-box; }
+.card__title { margin: 0; max-width: 90%; font-size: calc(var(--u) * 2.6); line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; }
+.card__text { margin: 0; max-width: 80%; font-size: calc(var(--u) * 1.25); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.card__page--dark { background: #15171c; color: #f3f4f6; }
+.card__page--light { background: #f4f0e8; color: #1f2430; }
+.card__page--black { background: #000; color: #fff; }
+.card__page--white { background: #fff; color: #111; }
+.card__map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.card__sea { fill: #1d3a52; }
+.card__land { fill: #d9d2bd; stroke: #8f8a78; stroke-linejoin: round; }
+.card__borders { fill: none; stroke: #a8a28d; }
+.card__trail { fill: none; stroke: #ffcf4d; }
+.card__from { fill: #1d3a52; stroke: #ffcf4d; }
+.card__to, .card__head { fill: #ffcf4d; stroke: #1d3a52; stroke-width: 2px; }
+.card__label { fill: #fff; stroke: #0d1b27; paint-order: stroke; stroke-linejoin: round; font-weight: 700; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }

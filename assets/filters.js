@@ -42,6 +42,7 @@
         var total = 0;
         var counts = { image: 0, video: 0, '2d': 0, '3d': 0 };
         var shown = [];
+        var shownAnchors = [];
         current.forEach(function (a) {
             var photo = photoOf.get(a);
             if (!photo) { return; }
@@ -54,8 +55,12 @@
             var ok = !!(kinds[kind] && dims[dim]);
             var li = a.closest('li');
             if (li) { li.hidden = !ok; }
-            if (ok) { a.setAttribute('data-index', String(shown.length)); shown.push(photo); }
+            if (ok) { shown.push(photo); shownAnchors.push(a); }
         });
+        // En diaporama, les messages et changements de lieu (sans vignette) restent dans la liste de la visionneuse.
+        var shownSet = new Set(shown);
+        var view = data.slideshow ? data.photos.filter(function (p) { return p.kind === 'message' || p.kind === 'place' || shownSet.has(p); }) : shown;
+        shownAnchors.forEach(function (a) { a.setAttribute('data-index', String(view.indexOf(photoOf.get(a)))); });
         // Un jour sans vignette visible perd son titre.
         Array.prototype.forEach.call(document.querySelectorAll('#grid-fallback ul.grid'), function (ul) {
             var any = Array.prototype.some.call(ul.children, function (li) { return !li.hidden; });
@@ -73,7 +78,7 @@
         var count = document.querySelector('#h-photos .count');
         if (count) { count.textContent = count.textContent.replace(/\d+/, String(shown.length)); }
         // La visionneuse (et les lecteurs d'écran) ne voient que ce qui est affiché.
-        if (window.Stereo3DViewer && window.Stereo3DViewer.update) { window.Stereo3DViewer.update({ photos: shown }); }
+        if (window.Stereo3DViewer && window.Stereo3DViewer.update) { window.Stereo3DViewer.update({ photos: view }); }
         if (!quiet && t['js.filter_shown']) {
             announce(t['js.filter_shown'].replace('{n}', String(shown.length)).replace('{total}', String(total)));
         }

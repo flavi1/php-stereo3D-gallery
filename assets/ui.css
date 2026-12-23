@@ -262,3 +262,13 @@ dialog.panel--settings { width: min(34rem, 96vw); max-height: 92vh; overflow: au
 
 .iconbtn--bordered { border: 1px solid var(--ui-border-strong); }
 @media (forced-colors: active) { .iconbtn--bordered { border-color: CanvasText; } }
+
+/* boîtes « message » et « changement de lieu » */
+.dlg__field select { font: inherit; min-height: 2.5rem; padding: 0 .5rem; color: inherit; background: var(--ui-surface-2); border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius); max-width: 100%; }
+.dlg__group { margin: 0 0 .75rem; padding: .5rem .75rem .25rem; border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius); display: grid; gap: .35rem; }
+.dlg__group legend { padding: 0 .35rem; font-weight: 600; }
+.dlg__group > select { font: inherit; min-height: 2.5rem; max-width: 100%; }
+.dlg__row { display: flex; gap: .5rem; align-items: end; }
+.dlg__row > .dlg__field { flex: 1; min-width: 0; }
+.dlg__row > .btn { flex: none; margin-bottom: .5rem; }
+.dlg__row--2 > .dlg__field { flex: 1 1 0; }

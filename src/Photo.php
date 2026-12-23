@@ -42,6 +42,21 @@ final class Photo
         ]);
     }
 
+    /**
+     * Instant de prise de vue servant au tri : lu dans « AAAA/MM/JJ/HH_MM_SS » si le chemin suit l'arborescence de
+     * dcim-import (heure locale du serveur), sinon la date de modification du fichier.
+     */
+    public function sortTime(): int
+    {
+        if (preg_match('#(?:^|/)(\d{4})/(\d{2})/(\d{2})/(\d{2})_(\d{2})_(\d{2})(?:_\d+)?\.#', $this->path, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            $time = mktime((int) $m[4], (int) $m[5], (int) $m[6], (int) $m[2], (int) $m[3], (int) $m[1]);
+            if ($time !== false) {
+                return $time;
+            }
+        }
+        return $this->mtime;
+    }
+
     /** « AAAA-MM-JJ » lu dans le chemin, ou null (arborescence produite par dcim-import). */
     public function dateKey(): ?string
     {
