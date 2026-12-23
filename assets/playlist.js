@@ -598,7 +598,18 @@
         });
     }
 
-    function askMessage(current) {
+    // Position d'un nouvel élément : numéro de ligne final, 1 à (longueur + 1). Rend { node, value() } ou null en modification.
+    function positionField(current, at) {
+        if (current) { return null; }
+        var max = photos.length + 1;
+        var input = numberInput(Math.min(at, photos.length) + 1, 1, max);
+        return {
+            node: labelled('item-position', t.item_position, input, fmt(t.item_position_hint, { n: max })),
+            value: function () { var n = parseInt(input.value, 10); return isFinite(n) ? Math.max(1, Math.min(max, n)) - 1 : Math.min(at, photos.length); }
+        };
+    }
+
+    function askMessage(current, at, out) {
         var body = S.el('div');
         var title = S.el('input');
         title.type = 'text';
@@ -620,6 +631,8 @@
         body.appendChild(labelled('msg-text', t.msg_text, text));
         body.appendChild(labelled('msg-seconds', t.msg_seconds, seconds));
         body.appendChild(labelled('msg-bg', t.msg_bg, bg));
+        var pos = positionField(current, at);
+        if (pos) { body.appendChild(pos.node); }
         return editDialog({
             title: current ? t.msg_title_edit : t.msg_title_new, confirm: current ? t.msg_save : t.msg_add, body: body, focus: title, enter: true,
             read: function () {
@@ -628,6 +641,7 @@
                 var s = parseSeconds(seconds);
                 if (!headline && !description) { return { error: t.msg_empty }; }
                 if (!isFinite(s)) { return { error: t.msg_seconds }; }
+                if (pos) { out.at = pos.value(); }
                 return { item: messageItem(headline, description, s, bg.value) };
             }
         });
@@ -706,7 +720,7 @@
         };
     }
 
-    function askPlace(current, defaultFrom) {
+    function askPlace(current, defaultFrom, at, out) {
         var body = S.el('div');
         var from = pointFields('place-from', t.place_from, current ? current.from : defaultFrom);
         var to = pointFields('place-to', t.place_to, current ? current.to : null);
@@ -714,6 +728,8 @@
         body.appendChild(from.node);
         body.appendChild(to.node);
         body.appendChild(labelled('place-seconds', t.msg_seconds, seconds));
+        var pos = positionField(current, at);
+        if (pos) { body.appendChild(pos.node); }
         return editDialog({
             title: current ? t.place_title_edit : t.place_title_new, confirm: current ? t.msg_save : t.msg_add, body: body, focus: current || defaultFrom ? to.focus : from.focus,
             read: function () {
@@ -722,6 +738,7 @@
                 var s = parseSeconds(seconds);
                 if (!a || !b) { return { error: t.place_invalid }; }
                 if (!isFinite(s)) { return { error: t.msg_seconds }; }
+                if (pos) { out.at = pos.value(); }
                 return { item: placeItem(a, b, s) };
             }
         });
@@ -746,7 +763,7 @@
     function editItem(item) {
         var at = photos.indexOf(item);
         if (at < 0) { return; }
-        var asked = item.kind === 'place' ? askPlace(item, null) : askMessage(item);
+        var asked = item.kind === 'place' ? askPlace(item, null, 0, {}) : askMessage(item, 0, {});
         asked.then(function (changed) {
             if (!changed) { return; }
             var now = photos.indexOf(item);
@@ -761,7 +778,8 @@
 
     $('pl-add-message').addEventListener('click', function () {
         var at = insertAt();
-        askMessage(null).then(function (item) { if (item) { insertItem(item, Math.min(at, photos.length)); } });
+        var out = { at: at };
+        askMessage(null, at, out).then(function (item) { if (item) { insertItem(item, Math.min(out.at, photos.length)); } });
     });
 
     $('pl-add-place').addEventListener('click', function () {
@@ -770,7 +788,8 @@
         for (var i = Math.min(at, photos.length) - 1; i >= 0; i--) {
             if (photos[i].kind === 'place') { from = photos[i].to; break; }
         }
-        askPlace(null, from).then(function (item) { if (item) { insertItem(item, Math.min(at, photos.length)); } });
+        var out = { at: at };
+        askPlace(null, from, at, out).then(function (item) { if (item) { insertItem(item, Math.min(out.at, photos.length)); } });
     });
 
     // Tri chronologique : chaque photo ou vidéo emporte avec elle les messages et lieux qui la suivent ; ceux qui ouvrent la liste restent en tête.

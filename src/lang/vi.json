@@ -80,6 +80,8 @@
  "js.sort_confirm": "Sắp xếp",
  "js.sort_done": "Đã sắp xếp danh sách theo ngày.",
  "js.sort_already": "Danh sách đã được sắp xếp theo ngày.",
+ "js.item_position": "Vị trí trong danh sách",
+ "js.item_position_hint": "Số thứ tự dòng của mục (1 = trên cùng, {n} = dưới cùng).",
  "js.item_added": "Đã thêm mục vào danh sách.",
  "js.seconds_short": "{n} giây",
  "js.music_on": "Đã bật nhạc",

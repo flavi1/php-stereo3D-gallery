@@ -80,6 +80,8 @@
  "js.sort_confirm": "Sort",
  "js.sort_done": "List sorted by date.",
  "js.sort_already": "The list is already sorted by date.",
+ "js.item_position": "Position in the list",
+ "js.item_position_hint": "Row number the item will take (1 = very top, {n} = very bottom).",
  "js.item_added": "Item added to the list.",
  "js.seconds_short": "{n} s",
  "js.music_on": "Music on",
