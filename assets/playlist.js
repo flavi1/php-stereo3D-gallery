@@ -237,6 +237,13 @@
         var anchor = null;
 
         function rowsOf() { return Array.prototype.slice.call(ul.children); }
+        // Filtre d'affichage : une ligne masquée reste dans la liste ; les déplacements « sautent » par-dessus les lignes masquées.
+        function isShown(item) { return !list.visible || list.visible(item); }
+        function stepFrom(i, dir) {
+            var items = list.items();
+            for (var k = i + dir; k >= 0 && k < items.length; k += dir) { if (isShown(items[k])) { return k; } }
+            return -1;
+        }
         function paint() {
             var items = list.items();
             rowsOf().forEach(function (row, i) {
@@ -258,7 +265,7 @@
             var item = items[i];
             if (event.shiftKey && anchor !== null && items.indexOf(anchor) >= 0) {
                 var a = items.indexOf(anchor);
-                selected = items.slice(Math.min(a, i), Math.max(a, i) + 1);
+                selected = items.slice(Math.min(a, i), Math.max(a, i) + 1).filter(isShown);
             } else if (event.ctrlKey || event.metaKey || event.shiftKey) {
                 var at = selected.indexOf(item);
                 if (at >= 0) { selected.splice(at, 1); } else { selected.push(item); }
@@ -338,10 +345,11 @@
                 actions.appendChild(down);
                 actions.appendChild(remove);
                 li.appendChild(actions);
+                if (!isShown(item)) { li.hidden = true; }
                 ul.appendChild(li);
 
-                up.addEventListener('click', function () { if (i > 0) { move(i, i - 1, 'up', up); } });
-                down.addEventListener('click', function () { if (i < items.length - 1) { move(i, i + 1, 'down', down); } });
+                up.addEventListener('click', function () { var j = stepFrom(i, -1); if (j >= 0) { move(i, j, 'up', up); } });
+                down.addEventListener('click', function () { var j = stepFrom(i, 1); if (j >= 0) { move(i, j, 'down', down); } });
                 remove.addEventListener('click', function () { removeAt(i); });
                 grip.addEventListener('pointerdown', function (event) {
                     if (event.pointerType === 'mouse' && event.button !== 0) { return; }
@@ -365,12 +373,13 @@
                         event.preventDefault();
                         var up1 = event.key === 'ArrowUp';
                         if (selected.indexOf(item) >= 0 && selected.length > 1) { moveGroup(up1 ? -1 : 1, item); return; }
-                        var to = i + (up1 ? -1 : 1);
-                        if (to >= 0 && to < items.length) { move(i, to, up1 ? 'up' : 'down', null, true); }
+                        var to = stepFrom(i, up1 ? -1 : 1);
+                        if (to >= 0) { move(i, to, up1 ? 'up' : 'down', null, true); }
                     }
                 });
             });
             if (focus) { focus(ul.children); }
+            if (list.afterRender) { list.afterRender(); }
         }
 
         function move(from, to, dir, button, focusGrip) {
@@ -391,7 +400,9 @@
             var idx = indicesOfSelection();
             var before = list.items();
             var first = idx[0];
-            var at = Math.max(0, Math.min(before.length - idx.length, first + dir));
+            var edge = dir < 0 ? stepFrom(first, -1) : stepFrom(idx[idx.length - 1], 1);
+            if (edge < 0) { return; }
+            var at = Math.max(0, Math.min(before.length - idx.length, dir < 0 ? edge : first + (edge - idx[idx.length - 1])));
             var next = regroup(idx, at);
             if (sameOrder(next, before)) { return; }
             list.set(next);
@@ -440,14 +451,15 @@
                 rows.forEach(function (r) { r.classList.remove('ins-before', 'ins-after'); });
                 var others = rows.filter(function (r) { return moving.indexOf(r) < 0; });
                 var index = 0;
-                others.forEach(function (r) {
+                others.forEach(function (r, k) {
+                    if (r.hidden) { return; }
                     var box = r.getBoundingClientRect();
-                    if (lastY > box.top + box.height / 2) { index++; }
+                    if (lastY > box.top + box.height / 2) { index = k + 1; }
                 });
                 target = index;
-                if (others.length) {
-                    if (index < others.length) { others[index].classList.add('ins-before'); } else { others[others.length - 1].classList.add('ins-after'); }
-                }
+                var shownOthers = others.filter(function (r) { return !r.hidden; });
+                var next = others.slice(index).filter(function (r) { return !r.hidden; })[0];
+                if (next) { next.classList.add('ins-before'); } else if (shownOthers.length) { shownOthers[shownOthers.length - 1].classList.add('ins-after'); }
             }
             function frame() {
                 moving.forEach(function (r) { r.style.setProperty('--drag-y', (lastY - startY) + 'px'); });
@@ -486,7 +498,7 @@
             frame();
         }
 
-        return { render: render, selection: function () { return selected.slice(); }, removeItem: function (item) { var i = list.items().indexOf(item); if (i >= 0) { removeAt(i, true); } return i; } };
+        return { render: render, clearSelectionOf: function (test) { selected = selected.filter(function (it) { return !test(it); }); }, selection: function () { return selected.slice(); }, removeItem: function (item) { var i = list.items().indexOf(item); if (i >= 0) { removeAt(i, true); } return i; } };
     }
 
     // ---------------------------------------------------------------- photos
@@ -535,8 +547,46 @@
         return [open, text];
     }
 
+    // Filtre de la liste (panneau latéral : Photos / Vidéos, 2D / 3D). Affichage seulement : rien n'est modifié ni enregistré.
+    // Quand un filtre est actif, les messages et changements de lieu (ni photo ni vidéo) sont masqués.
+    var filter = null;
+    function filterActive() { return !!filter && !(filter.kinds.image && filter.kinds.video && filter.dims['2d'] && filter.dims['3d']); }
+    function itemKind(p) { return p.kind === 'video' ? 'video' : 'image'; }
+    function itemDim(p) { return p.stereo ? '3d' : '2d'; }
+    function itemVisible(p) {
+        if (!filterActive()) { return true; }
+        if (isSpecial(p)) { return false; }
+        return !!(filter.kinds[itemKind(p)] && filter.dims[itemDim(p)]);
+    }
+    var filterQuiet = true;
+    function reportFilter() {
+        var counts = { image: 0, video: 0, '2d': 0, '3d': 0 };
+        var shown = 0;
+        photos.forEach(function (p) {
+            if (isSpecial(p)) { return; }
+            var kind = itemKind(p);
+            var dim = itemDim(p);
+            if (!filter || filter.dims[dim]) { counts[kind]++; }
+            if (!filter || filter.kinds[kind]) { counts[dim]++; }
+        });
+        photos.forEach(function (p) { if (itemVisible(p)) { shown++; } });
+        var none = $('pl-filter-empty');
+        if (none) { none.hidden = !(filterActive() && photos.length > 0 && shown === 0); }
+        document.dispatchEvent(new CustomEvent('stereo3d:filter-counts', { detail: { counts: counts, shown: shown, total: photos.length, quiet: filterQuiet } }));
+        filterQuiet = true;
+    }
+    document.addEventListener('stereo3d:filter', function (event) {
+        var d = event.detail || {};
+        filter = { kinds: d.kinds || {}, dims: d.dims || {} };
+        filterQuiet = !!d.quiet;
+        photoList.clearSelectionOf(function (p) { return !itemVisible(p); }); // une ligne masquée ne reste pas sélectionnée
+        photoList.render();
+    });
+
     var photoList = makeList({
         ul: $('pl-photos'),
+        visible: itemVisible,
+        afterRender: reportFilter,
         items: function () { return photos; },
         set: function (items) { photos = items; schedule('show'); summary(); },
         build: photoNodes,
@@ -796,6 +846,199 @@
         }
         var out = { at: at };
         askPlace(null, from, at, out).then(function (item) { if (item) { insertItem(item, Math.min(out.at, photos.length)); } });
+    });
+
+    // ---------------------------------------------------------------- importer une photo ou une vidéo (rangée dans AAAA/MM/JJ, ajoutée à la liste)
+
+    function pad2(n) { return (n < 10 ? '0' : '') + n; }
+    function localStamp(date) {
+        return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()) + 'T' + pad2(date.getHours()) + ':' + pad2(date.getMinutes()) + ':' + pad2(date.getSeconds());
+    }
+    // « AAAA-MM-JJTHH:MM:SS » lu dans un chemin de la bibliothèque (AAAA/MM/JJ/HH_MM_SS…), sans passer par un fuseau.
+    function stampFromPath(path) {
+        var m = /(?:^|\/)(\d{4})\/(\d{2})\/(\d{2})\/(\d{2})_(\d{2})_(\d{2})(?:_\d+)?[.]/.exec(path || '');
+        return m ? m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':' + m[6] : null;
+    }
+    function plusSecond(stamp) {
+        var d = new Date(stamp);
+        if (isNaN(d.getTime())) { return stamp; }
+        d.setSeconds(d.getSeconds() + 1);
+        return localStamp(d);
+    }
+    function sizeText(bytes) { return fmt(t.size_mb, { n: Math.max(0.1, Math.round(bytes / 104857.6) / 10) }); }
+    function layoutFromName(name) {
+        if (!/(^|[^a-z0-9])3d([^a-z0-9]|$)/i.test(name)) { return '2d'; }
+        var m = /(^|[^a-z0-9])([hf]?)(sbs|tab|ou)([^a-z0-9]|$)/i.exec(name);
+        if (!m) { return '2d'; }
+        return (m[2].toLowerCase() === 'f' ? 'f' : 'h') + (m[3].toLowerCase() === 'sbs' ? 'sbs' : 'tab');
+    }
+
+    function askMedia(file, replaced, at) {
+        var body = S.el('div');
+        body.appendChild(S.el('p', 'dlg__note', fmt(t.media_file, { name: file.name, size: sizeText(file.size) })));
+
+        // Date et heure : lues dans le fichier, ou choisies (c'est elles qui nomment le fichier et décident du tri).
+        var group = S.el('fieldset', 'dlg__group');
+        group.appendChild(S.el('legend', '', t.media_date));
+        var modified = new Date(file.lastModified || Date.now());
+        function radio(id, value, label, checked) {
+            var row = S.el('div', 'dlg__option');
+            var input = S.el('input');
+            input.type = 'radio';
+            input.name = 'media-date-mode';
+            input.id = id;
+            input.value = value;
+            input.checked = checked;
+            var lab = S.el('label', '', label);
+            lab.setAttribute('for', id);
+            row.appendChild(input);
+            row.appendChild(lab);
+            group.appendChild(row);
+            return input;
+        }
+        var replacedStamp = replaced ? stampFromPath(replaced.path) : null;
+        var before = at > 0 ? photos[at - 1] : null;
+        var neighbour = before && !isSpecial(before) ? stampFromPath(before.path) : null;
+        var initial = replacedStamp || (neighbour ? plusSecond(neighbour) : localStamp(modified));
+        var auto = radio('media-date-auto', 'auto', fmt(t.media_date_auto, { modified: modified.toLocaleString() }), !replacedStamp);
+        var manual = radio('media-date-manual', 'manual', t.media_date_manual, !!replacedStamp);
+        var taken = S.el('input');
+        taken.type = 'datetime-local';
+        taken.step = '1';
+        taken.id = 'media-taken';
+        taken.value = initial;
+        taken.setAttribute('aria-label', t.media_date_manual);
+        group.appendChild(taken);
+        group.appendChild(S.el('p', 'dlg__hint', t.media_date_hint));
+        function syncDate() { taken.disabled = !manual.checked; }
+        auto.addEventListener('change', syncDate);
+        manual.addEventListener('change', syncDate);
+        syncDate();
+        body.appendChild(group);
+
+        // Format stéréo : d'après le nom du fichier, ou imposé (un montage exporté perd souvent le « .3D.HSBS » du nom).
+        var layout = S.el('select');
+        [['auto', t.media_layout_auto], ['2d', t.media_layout_2d], ['hsbs', t.media_layout_hsbs], ['fsbs', t.media_layout_fsbs], ['htab', t.media_layout_htab], ['ftab', t.media_layout_ftab]].forEach(function (o) {
+            var option = S.el('option', '', o[1]);
+            option.value = o[0];
+            layout.appendChild(option);
+        });
+        var fromName = layoutFromName(file.name);
+        layout.value = fromName === '2d' && replaced && replaced.stereo && replaced.layout ? replaced.layout : 'auto';
+        body.appendChild(labelled('media-layout', t.media_layout, layout));
+
+        var pos = replaced ? null : positionField(null, at);
+        if (pos) { body.appendChild(pos.node); }
+        var trash = null;
+        if (replaced) {
+            var rep = S.el('div', 'dlg__option');
+            var repInput = S.el('input');
+            repInput.type = 'checkbox';
+            repInput.id = 'media-replace';
+            repInput.checked = true;
+            var repLabel = S.el('label', '', fmt(t.media_replace, { name: replaced.title }));
+            repLabel.setAttribute('for', 'media-replace');
+            rep.appendChild(repInput);
+            rep.appendChild(repLabel);
+            body.appendChild(rep);
+            var tr = S.el('div', 'dlg__option');
+            trash = S.el('input');
+            trash.type = 'checkbox';
+            trash.id = 'media-trash';
+            var trLabel = S.el('label', '', t.media_trash);
+            trLabel.setAttribute('for', 'media-trash');
+            tr.appendChild(trash);
+            tr.appendChild(trLabel);
+            body.appendChild(tr);
+            repInput.addEventListener('change', function () { trash.disabled = !repInput.checked; if (!repInput.checked) { trash.checked = false; } });
+            body.__replace = repInput;
+        }
+        return editDialog({
+            title: t.media_title, confirm: t.media_import, body: body, focus: manual.checked ? taken : auto, enter: true,
+            read: function () {
+                var stamp = null;
+                if (manual.checked) {
+                    stamp = String(taken.value || '');
+                    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(stamp)) { stamp += ':00'; }
+                    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(stamp)) { return { error: t.media_bad_date }; }
+                }
+                var replace = !!(replaced && body.__replace && body.__replace.checked);
+                return { item: { taken: stamp, layout: layout.value, replace: replace, trash: replace && !!(trash && trash.checked), at: pos ? pos.value() : at } };
+            }
+        });
+    }
+
+    function sendMedia(file, options, onProgress) {
+        return new Promise(function (resolve) {
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', '?api=upload-media');
+            xhr.withCredentials = true;
+            xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+            xhr.setRequestHeader('X-Stereo3D', '1');
+            xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+            xhr.setRequestHeader('X-Layout', options.layout);
+            if (options.taken) { xhr.setRequestHeader('X-Taken', encodeURIComponent(options.taken)); }
+            xhr.setRequestHeader('X-Fallback-Taken', encodeURIComponent(localStamp(new Date(file.lastModified || Date.now()))));
+            xhr.upload.onprogress = function (e) { if (e.lengthComputable) { onProgress(Math.min(100, Math.round(100 * e.loaded / e.total))); } };
+            xhr.onload = function () {
+                var json = null;
+                try { json = JSON.parse(xhr.responseText); } catch (e) { json = null; }
+                resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, json: json || {} });
+            };
+            xhr.onerror = function () { resolve({ ok: false, status: 0, json: {} }); };
+            xhr.send(file);
+        });
+    }
+
+    var importing = false;
+    function importMedia(file) {
+        var maxBytes = audio.mediaMaxBytes || 0;
+        if (maxBytes && file.size > maxBytes) { S.toast(fmt(t.media_too_large, { name: file.name, mb: Math.round(maxBytes / 1048576) })); return; }
+        // Une seule photo ou vidéo cochée : on propose de la remplacer, à sa place, par le fichier importé.
+        var picked = photoList.selection().filter(function (p) { return !isSpecial(p); });
+        var replaced = picked.length === 1 && photoList.selection().length === 1 ? picked[0] : null;
+        var at = replaced ? photos.indexOf(replaced) : insertAt();
+        askMedia(file, replaced, at).then(function (options) {
+            if (!options || importing) { return; }
+            importing = true;
+            $('pl-add-media').disabled = true;
+            setState(fmt(t.media_uploading, { name: file.name, pct: 0 }));
+            sendMedia(file, options, function (pct) { setState(fmt(t.media_uploading, { name: file.name, pct: pct })); }).then(function (result) {
+                importing = false;
+                $('pl-add-media').disabled = false;
+                if (!result.ok || !result.json.photo) {
+                    setState('');
+                    S.toast(result.status === 413 ? fmt(t.media_too_large, { name: file.name, mb: Math.round((maxBytes || 0) / 1048576) })
+                        : result.status === 400 ? fmt(t.media_invalid, { name: file.name })
+                            : result.status === 403 ? t.error_forbidden : fmt(t.media_failed, { name: file.name }));
+                    return;
+                }
+                setState('');
+                var photo = result.json.photo;
+                if (options.replace && replaced && photos.indexOf(replaced) >= 0) {
+                    var index = photos.indexOf(replaced);
+                    photos = photos.slice();
+                    photos.splice(index, 1, photo);
+                    photoList.clearSelectionOf(function () { return true; });
+                    schedule('show');
+                    summary();
+                    photoList.render(function (rows) { var open = rows[index] && rows[index].querySelector('.pl__thumb'); if (open) { open.focus(); } });
+                    if (options.trash) {
+                        S.request('files-delete', { paths: [replaced.path] }).then(function (res) { if (res.ok) { S.toast(t.media_replaced_trash); } });
+                    }
+                } else {
+                    insertItem(photo, Math.min(options.at, photos.length));
+                }
+                S.toast(fmt(t.media_done, { name: file.name, path: result.json.path }));
+            });
+        });
+    }
+
+    $('pl-add-media').addEventListener('click', function () { $('pl-media-file').click(); });
+    $('pl-media-file').addEventListener('change', function (event) {
+        var file = event.target.files && event.target.files[0];
+        event.target.value = '';
+        if (file) { importMedia(file); }
     });
 
     // Tri chronologique : chaque photo ou vidéo emporte avec elle les messages et lieux qui la suivent ; ceux qui ouvrent la liste restent en tête.

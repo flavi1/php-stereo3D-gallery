@@ -272,3 +272,11 @@ dialog.panel--settings { width: min(34rem, 96vw); max-height: 92vh; overflow: au
 .dlg__row > .dlg__field { flex: 1; min-width: 0; }
 .dlg__row > .btn { flex: none; margin-bottom: .5rem; }
 .dlg__row--2 > .dlg__field { flex: 1 1 0; }
+
+.pl__row[hidden] { display: none; }
+.dlg__option { display: flex; align-items: flex-start; gap: .6rem; min-height: 2.5rem; margin: 0; padding: .3rem 0; }
+.dlg__option input { flex: none; width: 1.15rem; height: 1.15rem; margin: .15rem 0 0; accent-color: var(--ui-accent); }
+.dlg__option label { flex: 1; }
+.dlg__group > input[type=datetime-local] { font: inherit; min-height: 2.5rem; padding: 0 .6rem; color: inherit; background: var(--ui-surface-2); border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius); max-width: 100%; }
+.dlg__group > input[type=datetime-local]:disabled { opacity: .55; }
+.dlg__note { margin: .25rem 0 .5rem; font-size: .9em; opacity: .85; }

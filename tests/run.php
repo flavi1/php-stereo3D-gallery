@@ -911,6 +911,53 @@ file_put_contents($ut, 'OggS' . str_repeat('x', 50));
 same(403, App::respond(['api' => 'upload'], $pgOk + ['S3D_UPLOAD' => $ut, 'HTTP_X_FILENAME' => 'x.ogg'], $pg, ['editor' => false] + $pgo, '')->status, 'API upload : visiteur refusé');
 same(400, App::respond(['api' => 'upload'], $pgOk + ['S3D_UPLOAD' => $ut, 'HTTP_X_FILENAME' => 'x.ogg', 'HTTP_ORIGIN' => 'https://pirate.test'], $pg, $pgo, '')->status, 'API upload : origine étrangère refusée');
 @unlink($ut);
+
+// Import d'une photo ou d'une vidéo dans la bibliothèque (AAAA/MM/JJ/HH_MM_SS, même logique que dcim-import)
+$upMedia = static function (string $content, string $name, array $headers = [], array $opts = []) use ($pg, $pgo, $pgOk): array {
+    $tmp = tempnam(sys_get_temp_dir(), 'um');
+    file_put_contents($tmp, $content);
+    $server = $pgOk + ['S3D_UPLOAD' => $tmp, 'HTTP_X_FILENAME' => rawurlencode($name)] + $headers;
+    $r = App::respond(['api' => 'upload-media'], $server, $pg, $opts + $pgo, '');
+    @unlink($tmp);
+    return [$r->status, json_decode((string) $r->body, true) ?: []];
+};
+$gd = imagecreatetruecolor(8, 6);
+ob_start();
+imagejpeg($gd);
+$jpeg = (string) ob_get_clean();
+ob_start();
+imagepng($gd);
+$png = (string) ob_get_clean();
+[$st, $j] = $upMedia($jpeg, 'montage.jpg', ['HTTP_X_TAKEN' => '2026-12-20T14:03:10']);
+same([200, '2026/12/20/14_03_10.jpg', 'given', 'image'], [$st, $j['path'] ?? null, $j['source'] ?? null, $j['photo']['kind'] ?? null], 'import : date saisie → AAAA/MM/JJ/HH_MM_SS.ext');
+check(is_file($pg . '/2026/12/20/14_03_10.jpg'), 'import : fichier rangé dans la bibliothèque');
+[$st, $j] = $upMedia($jpeg, 'autre.jpg', ['HTTP_X_TAKEN' => '2026-12-20T14:03:10']);
+same('2026/12/20/14_03_10_1.jpg', $j['path'] ?? null, 'import : même seconde → compteur _1, rien n’est écrasé');
+[$st, $j] = $upMedia($jpeg, 'x.jpg', ['HTTP_X_TAKEN' => '2026-12-20T14:03:10', 'HTTP_X_LAYOUT' => 'hsbs']);
+same(['2026/12/20/14_03_10.3D.HSBS.jpg', true], [$j['path'] ?? null, $j['photo']['stereo'] ?? null], 'import : disposition 3D → suffixe .3D.HSBS');
+[$st, $j] = $upMedia($jpeg, 'montage.3D.HTAB.jpg', ['HTTP_X_TAKEN' => '2026-12-20T14:03:11']);
+same('2026/12/20/14_03_11.3D.HTAB.jpg', $j['path'] ?? null, 'import : disposition « auto » lue dans le nom du fichier');
+$exif = static function (string $jpeg, string $when): string { // JPEG + segment EXIF minimal (DateTimeOriginal)
+    $text = $when . "\0";
+    $tiff = "II*\0" . pack('V', 8) . pack('v', 1) . pack('vvVV', 0x8769, 4, 1, 26) . pack('V', 0)
+        . pack('v', 1) . pack('vvVV', 0x9003, 2, 20, 44) . pack('V', 0) . $text;
+    $body = "Exif\0\0" . $tiff;
+    return substr($jpeg, 0, 2) . "\xFF\xE1" . pack('n', strlen($body) + 2) . $body . substr($jpeg, 2);
+};
+[$st, $j] = $upMedia($exif($jpeg, '2025:07:04 09:08:07'), 'IMG_0001.jpg');
+same(['2025/07/04/09_08_07.jpg', 'metadata'], [$j['path'] ?? null, $j['source'] ?? null], 'import : sans date saisie, date lue dans l’EXIF');
+[$st, $j] = $upMedia($png, 'capture.png', ['HTTP_X_FALLBACK_TAKEN' => '2024-01-02T03:04:05']);
+same(['2024/01/02/03_04_05.png', 'modified'], [$j['path'] ?? null, $j['source'] ?? null], 'import : sans métadonnée, date de modification envoyée par le navigateur');
+[$st, $j] = $upMedia("\0\0\0\x18ftypisom" . str_repeat("\0", 64), 'film.mp4', ['HTTP_X_TAKEN' => '2026-12-21 08:00:00']);
+same([200, '2026/12/21/08_00_00.mp4', 'video'], [$st, $j['path'] ?? null, $j['photo']['kind'] ?? null], 'import : vidéo (le serveur ne lit pas l’extension seule)');
+same(400, $upMedia('<?php echo 1;', 'piege.jpg', ['HTTP_X_TAKEN' => '2026-12-20T14:03:10'])[0], 'import : contenu qui n’est pas une image : refusé');
+same(400, $upMedia($jpeg, 'script.php', ['HTTP_X_TAKEN' => '2026-12-20T14:03:10'])[0], 'import : extension inconnue : refusée');
+same(400, $upMedia($jpeg, 'x.jpg', ['HTTP_X_LAYOUT' => '../x'])[0], 'import : disposition inconnue : refusée');
+same(413, $upMedia($jpeg, 'x.jpg', [], ['mediaMaxBytes' => 10])[0], 'import : fichier trop gros : 413');
+same(403, $upMedia($jpeg, 'x.jpg', [], ['editor' => false])[0], 'import : visiteur refusé');
+same(400, $upMedia($jpeg, 'x.jpg', ['HTTP_ORIGIN' => 'https://pirate.test'])[0], 'import : origine étrangère refusée');
+same(['2026-12-20 14:03:10', null], [\Stereo3DGallery\MediaUpload::parseLocal('2026-12-20T14:03:10')?->format('Y-m-d H:i:s'), \Stereo3DGallery\MediaUpload::parseLocal('2026-02-30T14:03:10')?->format('Y')], 'import : date saisie validée');
+
 removeTree($pg);
 
 section('Descriptions (XMP à côté du fichier)');

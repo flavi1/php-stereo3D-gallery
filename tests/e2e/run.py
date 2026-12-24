@@ -1109,6 +1109,58 @@ def run_selection_checks(browser, c: Checker, args, base: str, gallery: Path, tm
         page.locator("#pl-photos li").last.locator(".pl__remove").click()
     page.wait_for_function("(n) => document.querySelectorAll('#pl-photos li').length === n", arg=nrows)
     saved_ok()
+    # filtres de la liste (panneau latéral) : on ne garde que la 3D, puis tout
+    rows_total = page.locator("#pl-photos li").count()
+    n3d = page.evaluate("() => [...document.querySelectorAll('#pl-photos li')].filter(li => li.querySelector('.pl__badge')).length")
+    c.check(page.is_visible("#filters-box") and page.locator("#f-from").count() == 0, "diaporama en édition : le panneau filtre la liste (la navigation par période disparaît)")
+    page.uncheck("input[data-filter=dim][value='2d']")
+    page.wait_for_function("() => [...document.querySelectorAll('#pl-photos li')].every(li => li.hidden || li.querySelector('.pl__badge'))")
+    c.check(page.locator("#pl-photos li:not([hidden])").count() == n3d and 0 < n3d < rows_total, f"filtre « 3D seulement » : {n3d} lignes sur {rows_total}")
+    c.check(page.is_visible("#filter-reset"), "filtre actif : bouton de réinitialisation")
+    page.click("#filter-reset")
+    page.wait_for_function("(n) => document.querySelectorAll('#pl-photos li:not([hidden])').length === n", arg=rows_total)
+    c.check(page.input_value("#pl-title") != "" and read_json(gallery / "mon-test.diaporama.json")["photos"].__len__() == rows_total, "filtre : l'enregistrement n'est pas touché")
+
+    # import d'une photo : rangée dans AAAA/MM/JJ/HH_MM_SS, insérée à la position voulue
+    from PIL import Image as _Img
+    jpg1 = gallery.parent / "montage.jpg"
+    _Img.new("RGB", (64, 48), (200, 30, 30)).save(jpg1)
+    jpg2 = gallery.parent / "montage2.jpg"
+    _Img.new("RGB", (64, 48), (30, 200, 30)).save(jpg2)
+    page.set_input_files("#pl-media-file", str(jpg1))
+    page.wait_for_selector("dialog[open] #media-taken")
+    c.check(page.is_checked("#media-date-auto") and page.is_disabled("#media-taken"), "import : date lue dans le fichier par défaut")
+    if args.axe and Path(args.axe).is_file():
+        page.evaluate(Path(args.axe).read_text())
+        res = page.evaluate("async () => (await axe.run(document.querySelector('dialog[open]'), {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa','best-practice']})).violations.map(v => v.id + ': ' + v.nodes.length)")
+        c.check(res == [], f"axe (boîte d'import) : {res}")
+    page.screenshot(path="/tmp/shots/import-dialog.png")
+    page.check("#media-date-manual")
+    page.fill("#media-taken", "2026-12-20T14:03:10")
+    page.fill("#item-position", "2")
+    page.click("dialog[open] .btn--primary")
+    page.wait_for_function("(n) => document.querySelectorAll('#pl-photos li').length === n", arg=rows_total + 1)
+    c.check((gallery / "2026/12/20/14_03_10.jpg").is_file(), "import : fichier rangé dans 2026/12/20/14_03_10.jpg")
+    c.check(page.locator("#pl-photos li").nth(1).get_attribute("data-path") == "2026/12/20/14_03_10.jpg", "import : inséré à la position 2")
+    saved_ok()
+    c.check(read_json(gallery / "mon-test.diaporama.json")["photos"][1] == "2026/12/20/14_03_10.jpg", "import : position enregistrée dans le diaporama")
+    # remplacement : la ligne cochée est remplacée à sa place, avec la même date par défaut ; l'ancien fichier part à la corbeille
+    page.locator("#pl-photos li").nth(1).click(modifiers=["Control"], position={"x": 2, "y": 2})
+    page.set_input_files("#pl-media-file", str(jpg2))
+    page.wait_for_selector("dialog[open] #media-replace")
+    c.check(page.is_checked("#media-date-manual") and page.input_value("#media-taken") == "2026-12-20T14:03:10", "remplacement : date de l'élément remplacé proposée")
+    page.check("#media-trash")
+    page.click("dialog[open] .btn--primary")
+    page.wait_for_function("() => document.querySelector('#pl-photos li:nth-child(2)').getAttribute('data-path') === '2026/12/20/14_03_10_1.jpg'")
+    c.check(page.locator("#pl-photos li").count() == rows_total + 1, "remplacement : même nombre de lignes")
+    c.check((gallery / "2026/12/20/14_03_10_1.jpg").is_file() and not (gallery / "2026/12/20/14_03_10.jpg").exists() and (gallery / ".trash/2026/12/20/14_03_10.jpg").is_file(), "remplacement : l'ancien fichier est à la corbeille, le nouveau ne l'écrase pas")
+    saved_ok()
+    page.locator("#pl-photos li").nth(1).locator(".pl__remove").click()
+    page.wait_for_function("(n) => document.querySelectorAll('#pl-photos li').length === n", arg=rows_total)
+    saved_ok()
+    shutil.rmtree(gallery / "2026/12/20", ignore_errors=True)
+    shutil.rmtree(gallery / ".trash", ignore_errors=True)
+
     # vitesse + automatique
     c.check(page.is_checked("#pl-loop"), "liste de lecture : case « Lecture en boucle » cochée")
     page.uncheck("#pl-loop")

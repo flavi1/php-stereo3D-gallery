@@ -19,6 +19,7 @@ use Throwable;
  *   - share : proposer le partage d'un diaporama par son lien (vrai par défaut ; faux en local) ;
  *   - maxRangePhotos : plafond du nombre de photos d'une période (5000 par défaut) ;
  *   - audioMaxBytes : taille maximale d'un fichier son téléversé par l'éditeur (50 Mo par défaut) ;
+ *   - mediaMaxBytes : taille maximale d'une photo ou d'une vidéo importée par l'éditeur (2 Gio par défaut) ;
  *   - libDir : dossier de la bibliothèque (dépôt git). Si présent, l'éditeur voit un bouton « Mettre à jour la
  *     galerie » qui lance « git pull --ff-only » dans ce dossier.
  */
@@ -47,9 +48,11 @@ final class App
         $server = $_SERVER;
         $upload = null;
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-            if (($_GET['api'] ?? '') === 'upload') {
-                // Un fichier son : copié par morceaux dans un fichier temporaire (jamais entièrement en mémoire).
-                $max = (int) ($options['audioMaxBytes'] ?? AudioUpload::DEFAULT_MAX);
+            if (in_array($_GET['api'] ?? '', ['upload', 'upload-media'], true)) {
+                // Un fichier son, une photo ou une vidéo : copié par morceaux dans un fichier temporaire (jamais entièrement en mémoire).
+                $max = ($_GET['api'] ?? '') === 'upload-media'
+                    ? (int) ($options['mediaMaxBytes'] ?? MediaUpload::DEFAULT_MAX)
+                    : (int) ($options['audioMaxBytes'] ?? AudioUpload::DEFAULT_MAX);
                 $upload = tempnam(sys_get_temp_dir(), 's3d-up-');
                 $in = fopen('php://input', 'rb');
                 $out = $upload === false ? false : fopen($upload, 'wb');
@@ -368,6 +371,7 @@ final class App
                     'tracks' => AudioList::describe($store->playlistFile($id), $gallery, $server, $options, $cacheDirShow),
                     'library' => $gallery->audioFiles(),
                     'maxBytes' => (int) ($options['audioMaxBytes'] ?? AudioUpload::DEFAULT_MAX),
+                    'mediaMaxBytes' => (int) ($options['mediaMaxBytes'] ?? MediaUpload::DEFAULT_MAX),
                 ];
             }
             $crumbLabel = $saved['title'];
@@ -457,29 +461,8 @@ final class App
                 $photos[] = self::specialView($photo, $t);
                 continue;
             }
-            [$tw, $th] = Thumbnailer::targetSize($photo->layout, $photo->width, $photo->height, $maxW, $maxH);
             $indexOf[spl_object_id($photo)] = $i;
-            $photos[] = [
-                'name' => $photo->name,
-                'path' => $photo->path,
-                'url' => $base . implode('/', array_map('rawurlencode', explode('/', $photo->path))),
-                'thumb' => self::thumbUrl($photo),
-                'view' => self::viewUrl($photo, $viewBox),
-                'crop' => self::thumbCrop($photo),
-                'tw' => $tw,
-                'th' => $th,
-                'layout' => $photo->layout->value,
-                'stereo' => $photo->layout->isStereo(),
-                'kind' => $photo->kind,
-                'duration' => (int) round($photo->duration),
-                'w' => $photo->width,
-                'h' => $photo->height,
-                'title' => $photo->title($t),
-                'alt' => $photo->alt($t, $captions[$photo->path] ?? null),
-                'altBase' => $photo->alt($t),
-                'caption' => $captions[$photo->path] ?? '',
-                'ts' => $photo->sortTime(),
-            ];
+            $photos[] = self::photoJson($photo, $base, $viewBox, $maxW, $maxH, $captions[$photo->path] ?? null, $t);
         }
         $sectionsView = [];
         foreach ($sections as $section) {
@@ -634,6 +617,39 @@ final class App
         ];
     }
 
+    /**
+     * Description d'un média pour le JSON de la page (et pour la réponse d'un import).
+     *
+     * @param array{0: int, 1: int} $viewBox
+     * @param array<string, string> $t
+     * @return array<string, mixed>
+     */
+    private static function photoJson(Photo $photo, string $base, array $viewBox, int $maxW, int $maxH, ?string $caption, array $t): array
+    {
+        [$tw, $th] = Thumbnailer::targetSize($photo->layout, $photo->width, $photo->height, $maxW, $maxH);
+        return [
+            'name' => $photo->name,
+            'path' => $photo->path,
+            'url' => $base . implode('/', array_map('rawurlencode', explode('/', $photo->path))),
+            'thumb' => self::thumbUrl($photo),
+            'view' => self::viewUrl($photo, $viewBox),
+            'crop' => self::thumbCrop($photo),
+            'tw' => $tw,
+            'th' => $th,
+            'layout' => $photo->layout->value,
+            'stereo' => $photo->layout->isStereo(),
+            'kind' => $photo->kind,
+            'duration' => (int) round($photo->duration),
+            'w' => $photo->width,
+            'h' => $photo->height,
+            'title' => $photo->title($t),
+            'alt' => $photo->alt($t, $caption),
+            'altBase' => $photo->alt($t),
+            'caption' => $caption ?? '',
+            'ts' => $photo->sortTime(),
+        ];
+    }
+
     private static function store(Gallery $gallery, array $options): Slideshows
     {
         return new Slideshows((string) ($options['slideshowDir'] ?? $gallery->root()));
@@ -661,7 +677,7 @@ final class App
             return self::update($server, $options);
         }
         $api = (string) ($get['api'] ?? '');
-        if (!in_array($api, ['save', 'delete', 'profiles', 'purge', 'create', 'add', 'files-delete', 'audio-save', 'upload', 'ping', 'duplicate', 'caption', 'geocode'], true)) {
+        if (!in_array($api, ['save', 'delete', 'profiles', 'purge', 'create', 'add', 'files-delete', 'audio-save', 'upload', 'ping', 'duplicate', 'caption', 'geocode', 'upload-media'], true)) {
             return self::text(404, 'Page introuvable.');
         }
         if (!self::isEditor($options)) {
@@ -672,6 +688,9 @@ final class App
         }
         if ($api === 'upload') {
             return self::upload($gallery, $server, $options);
+        }
+        if ($api === 'upload-media') {
+            return self::uploadMedia($gallery, $get, $server, $options);
         }
         $type = strtolower((string) ($server['CONTENT_TYPE'] ?? $server['HTTP_CONTENT_TYPE'] ?? ''));
         if (!str_starts_with($type, 'application/json') || ($server['HTTP_X_STEREO3D'] ?? '') !== '1' || !self::sameOrigin($server)) {
@@ -762,6 +781,42 @@ final class App
             return self::json(['invalid' => 400, 'too_large' => 413, 'not_writable' => 500][$result['error']] ?? 400, ['error' => $result['error']]);
         }
         return self::json(200, ['ok' => true, 'path' => $result['path']]);
+    }
+
+    /**
+     * Import d'une photo ou d'une vidéo dans la bibliothèque (corps brut ; en-têtes : X-Filename, X-Layout, X-Taken,
+     * X-Fallback-Taken). Répond avec le chemin retenu et la description du média, prête à insérer dans une liste.
+     */
+    private static function uploadMedia(Gallery $gallery, array $get, array $server, array $options): Response
+    {
+        $tmp = (string) ($server['S3D_UPLOAD'] ?? '');
+        if (($server['HTTP_X_STEREO3D'] ?? '') !== '1' || !self::sameOrigin($server) || $tmp === '' || !is_file($tmp)) {
+            return self::json(400, ['error' => 'invalid']);
+        }
+        $header = static fn (string $name): ?string => isset($server[$name]) && is_string($server[$name]) ? rawurldecode($server[$name]) : null;
+        $result = MediaUpload::store(
+            $gallery,
+            $tmp,
+            (string) $header('HTTP_X_FILENAME'),
+            (string) ($header('HTTP_X_LAYOUT') ?? 'auto'),
+            $header('HTTP_X_TAKEN'),
+            $header('HTTP_X_FALLBACK_TAKEN'),
+            (int) ($options['mediaMaxBytes'] ?? MediaUpload::DEFAULT_MAX)
+        );
+        if (isset($result['error'])) {
+            return self::json(['invalid' => 400, 'too_large' => 413, 'not_writable' => 500][$result['error']] ?? 400, ['error' => $result['error']]);
+        }
+        $photo = $gallery->photo($result['path']);
+        if ($photo === null) {
+            @unlink($gallery->root() . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $result['path']));
+            return self::json(400, ['error' => 'invalid']);
+        }
+        $profiles = self::profiles(self::cacheDir($gallery->root(), $options), $options)->get();
+        $view = self::photoJson(
+            $photo, self::basePath($server), [$profiles['view']['width'], $profiles['view']['height']],
+            $profiles['thumb']['width'], $profiles['thumb']['height'], null, Messages::for(Messages::negotiate($get, $server))
+        );
+        return self::json(200, ['ok' => true, 'path' => $result['path'], 'taken' => $result['taken'], 'source' => $result['source'], 'photo' => $view]);
     }
 
     /** Enregistrement des profils de dimensions, ou vidage du cache des vignettes et des vues (éditeur seulement). */

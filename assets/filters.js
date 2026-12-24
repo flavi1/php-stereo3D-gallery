@@ -18,6 +18,42 @@
         window.setTimeout(function () { status.textContent = text; }, 40);
     }
 
+    // Éditeur d'un diaporama : les filtres s'appliquent à la liste de lecture (playlist.js), pas à une grille.
+    // Les deux scripts se parlent par événements, donc quel que soit l'ordre de chargement.
+    if (document.getElementById('pl-photos')) {
+        var plInputs = Array.prototype.slice.call(box.querySelectorAll('input[data-filter]'));
+        var plReset = document.getElementById('filter-reset');
+        var plEmpty = document.getElementById('filter-empty');
+        var plWanted = function (name) {
+            var on = {};
+            plInputs.forEach(function (i) { if (i.getAttribute('data-filter') === name && i.checked) { on[i.value] = true; } });
+            return on;
+        };
+        var plApply = function (quiet) {
+            var all = plInputs.every(function (i) { return i.checked; });
+            if (plReset) { plReset.hidden = all; }
+            document.dispatchEvent(new CustomEvent('stereo3d:filter', { detail: { kinds: plWanted('kind'), dims: plWanted('dim'), quiet: !!quiet } }));
+        };
+        document.addEventListener('stereo3d:filter-counts', function (event) {
+            var d = event.detail || {};
+            Object.keys(d.counts || {}).forEach(function (k) {
+                var span = box.querySelector('[data-count="' + k + '"]');
+                if (span) { span.textContent = '(' + d.counts[k] + ')'; }
+            });
+            if (!d.quiet && t['js.filter_shown']) {
+                announce(t['js.filter_shown'].replace('{n}', String(d.shown)).replace('{total}', String(d.total)));
+            }
+        });
+        plInputs.forEach(function (i) { i.addEventListener('change', function () { plApply(false); }); });
+        if (plReset) {
+            plReset.addEventListener('click', function () { plInputs.forEach(function (i) { i.checked = true; }); plApply(false); plInputs[0].focus(); });
+        }
+        box.hidden = false;
+        if (plEmpty) { plEmpty.hidden = true; }
+        plApply(true);
+        return;
+    }
+
     var photoOf = typeof WeakMap === 'function' ? new WeakMap() : null;
     var anchors = Array.prototype.slice.call(document.querySelectorAll('a.thumb[data-index]'));
     if (!photoOf || !anchors.length) { return; }

@@ -172,10 +172,13 @@ foreach ($modes as $displayMode) {
                     <div class="pl__tools" role="group" aria-label="<?= $e($t['pl_tools']) ?>">
                         <button type="button" id="pl-add-message" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-message"/></svg> <?= $e($t['pl_add_message']) ?></button>
                         <button type="button" id="pl-add-place" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-map-pin"/></svg> <?= $e($t['pl_add_place']) ?></button>
+                        <button type="button" id="pl-add-media" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-upload"/></svg> <?= $e($t['pl_add_media']) ?></button>
+                        <input type="file" id="pl-media-file" accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.gif,.avif,.mp4,.m4v,.mov,.webm,.mkv" class="sr-only" tabindex="-1" aria-hidden="true">
                         <button type="button" id="pl-sort-date" class="btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-sort"/></svg> <?= $e($t['pl_sort_date']) ?></button>
                     </div>
                     <ol id="pl-photos" class="pl__list"></ol>
                     <p id="pl-photos-empty" class="pl__empty" hidden><?= $e($t['pl_empty']) ?></p>
+                    <p id="pl-filter-empty" class="pl__empty" role="status" hidden><?= $e($t['js.pl_filter_empty']) ?></p>
                 </div>
                 <div id="pl-panel-audio" role="tabpanel" aria-labelledby="pl-tab-audio" class="pl__panel" tabindex="-1" hidden>
                     <div class="pl__tools">
@@ -234,6 +237,7 @@ foreach ($modes as $displayMode) {
 <aside id="panel" class="side" aria-labelledby="panel-title" tabindex="-1">
     <h2 id="panel-title"><?= $e($t['panel_title']) ?></h2>
 
+    <?php if (!($isEditor && $slideshow !== null)) : // en édition d'un diaporama, ce panneau sert à filtrer la liste, non à parcourir la bibliothèque ?>
     <form method="get" action="" class="side__section">
         <fieldset>
             <legend><?= $e($t['period']) ?></legend>
@@ -244,8 +248,9 @@ foreach ($modes as $displayMode) {
             <button type="submit" class="btn"><?= $e($t['show_period']) ?></button>
         </fieldset>
     </form>
+    <?php endif; ?>
 
-    <?php if ($photos !== [] && !($isEditor && $slideshow !== null)) : ?>
+    <?php if ($photos !== []) : ?>
         <section class="side__section" id="filters-box" aria-labelledby="flt-title" hidden>
             <h3 id="flt-title"><?= $e($t['filter_title']) ?></h3>
             <fieldset>
