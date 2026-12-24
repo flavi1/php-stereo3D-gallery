@@ -644,21 +644,21 @@
             var W = window.S3DWorld;
             [-3600, 0, 3600].forEach(function (dx) {
                 if (g.view.x + g.view.w < dx || g.view.x > dx + 3600) { return; }
-                var land = svgEl('path', { d: W.land, 'class': 'card__land', transform: 'translate(' + dx + ' 0)', 'stroke-width': (unit * 0.12).toFixed(2) }, svg);
+                var land = svgEl('path', { d: W.land, 'class': 'card__land', transform: 'translate(' + dx + ' 0)', 'stroke-width': (unit * 0.12).toFixed(5) }, svg);
                 void land;
-                svgEl('path', { d: W.borders, 'class': 'card__borders', transform: 'translate(' + dx + ' 0)', 'stroke-width': (unit * 0.08).toFixed(2) }, svg);
+                svgEl('path', { d: W.borders, 'class': 'card__borders', transform: 'translate(' + dx + ' 0)', 'stroke-width': (unit * 0.08).toFixed(5) }, svg);
             });
         }
-        var trail = svgEl('path', { d: '', 'class': 'card__trail', 'stroke-width': (unit * 0.7).toFixed(2), 'stroke-linecap': 'round', 'stroke-dasharray': '0 ' + (unit * 1.9).toFixed(2) }, svg);
-        var r = unit * 1.1;
-        svgEl('circle', { cx: g.a.x, cy: g.a.y, r: r, 'class': 'card__from', 'stroke-width': (unit * 0.45).toFixed(2) }, svg);
-        var to = svgEl('circle', { cx: g.b.x, cy: g.b.y, r: r, 'class': 'card__to', 'stroke-width': (unit * 0.3).toFixed(2) }, svg);
+        var trail = svgEl('path', { d: '', 'class': 'card__trail', 'stroke-width': (unit * 1.0).toFixed(5), 'stroke-linecap': 'round', 'stroke-dasharray': '0 ' + (unit * 2.6).toFixed(5) }, svg);
+        var r = unit * 1.4;
+        svgEl('circle', { cx: g.a.x, cy: g.a.y, r: r, 'class': 'card__from', 'stroke-width': (unit * 0.45).toFixed(5) }, svg);
+        var to = svgEl('circle', { cx: g.b.x, cy: g.b.y, r: r, 'class': 'card__to', 'stroke-width': (unit * 0.3).toFixed(5) }, svg);
         to.setAttribute('display', 'none');
-        var head = svgEl('circle', { cx: g.a.x, cy: g.a.y, r: r * 0.8, 'class': 'card__head', 'stroke-width': (unit * 0.3).toFixed(2) }, svg);
-        var fs = (unit * 3.4).toFixed(2);
-        var la = svgEl('text', { x: g.a.x, y: g.a.y - r * 2, 'text-anchor': 'middle', 'font-size': fs, 'stroke-width': (unit * 0.9).toFixed(2), 'class': 'card__label' }, svg);
+        var head = svgEl('circle', { cx: g.a.x, cy: g.a.y, r: r * 0.8, 'class': 'card__head', 'stroke-width': (unit * 0.3).toFixed(5) }, svg);
+        var fs = (unit * 4.2).toFixed(5);
+        var la = svgEl('text', { x: g.a.x, y: g.a.y - r * 2, 'text-anchor': 'middle', 'font-size': fs, 'stroke-width': (unit * 0.9).toFixed(5), 'class': 'card__label' }, svg);
         la.textContent = photo.from.name;
-        var lb = svgEl('text', { x: g.b.x, y: g.b.y - r * 2, 'text-anchor': 'middle', 'font-size': fs, 'stroke-width': (unit * 0.9).toFixed(2), 'class': 'card__label' }, svg);
+        var lb = svgEl('text', { x: g.b.x, y: g.b.y - r * 2, 'text-anchor': 'middle', 'font-size': fs, 'stroke-width': (unit * 0.9).toFixed(5), 'class': 'card__label' }, svg);
         lb.textContent = photo.to.name;
         lb.setAttribute('display', 'none');
         page.appendChild(svg);
@@ -737,12 +737,12 @@
     function drawTrail(progress) {
         cardRun.anims.forEach(function (a) {
             var last = Math.max(1, Math.round(progress * (a.points.length - 1)));
-            var d = 'M' + a.points[0][0].toFixed(1) + ' ' + a.points[0][1].toFixed(1);
-            for (var i = 1; i <= last; i++) { d += 'L' + a.points[i][0].toFixed(1) + ' ' + a.points[i][1].toFixed(1); }
+            var d = 'M' + a.points[0][0].toFixed(5) + ' ' + a.points[0][1].toFixed(5);
+            for (var i = 1; i <= last; i++) { d += 'L' + a.points[i][0].toFixed(5) + ' ' + a.points[i][1].toFixed(5); }
             a.trail.setAttribute('d', d);
             var p = a.points[last];
-            a.head.setAttribute('cx', p[0].toFixed(1));
-            a.head.setAttribute('cy', p[1].toFixed(1));
+            a.head.setAttribute('cx', p[0].toFixed(5));
+            a.head.setAttribute('cy', p[1].toFixed(5));
             var done = progress >= 1;
             a.head.setAttribute('display', done ? 'none' : 'inline');
             a.to.setAttribute('display', done ? 'inline' : 'none');
