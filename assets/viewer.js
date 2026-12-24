@@ -508,6 +508,38 @@
     }
 
     // La carte du monde (assez lourde) ne se charge que lorsqu'un changement de lieu est affiché.
+    // Détail de la carte : au-dessous de DETAIL_MAX_W (en dixièmes de degré) on utilise les tuiles 1:10 M (assets/world/C-R.js,
+    // cellules de 30°), chargées à la demande ; en attendant, le planisphère simplifié reste affiché.
+    var DETAIL_MAX_W = 400;
+    var tileState = {}; // clé → 'loading' | 'done' | 'failed'
+    function tilesFor(view) {
+        var list = [];
+        if (view.w > DETAIL_MAX_W) { return list; }
+        [-3600, 0, 3600].forEach(function (dx) {
+            for (var c = 0; c < 12; c++) {
+                for (var r = 0; r < 6; r++) {
+                    var x0 = c * 300 + dx, y0 = r * 300;
+                    if (x0 + 300 < view.x || x0 > view.x + view.w || y0 + 300 < view.y || y0 > view.y + view.h) { continue; }
+                    list.push({ key: c + '-' + r, dx: dx });
+                }
+            }
+        });
+        return list;
+    }
+    function tileReady(key) { return !!(window.S3DTiles && window.S3DTiles[key]); }
+    function loadTiles(tiles, callback) {
+        tiles.forEach(function (tile) {
+            if (tileState[tile.key]) { return; }
+            tileState[tile.key] = 'loading';
+            var script = document.createElement('script');
+            script.src = '?asset=world/' + tile.key + '.js&v=1';
+            script.onload = function () { tileState[tile.key] = 'done'; callback(); };
+            script.onerror = function () { tileState[tile.key] = 'failed'; };
+            document.head.appendChild(script);
+        });
+    }
+    function tilesComplete(tiles) { return tiles.every(function (tile) { return tileReady(tile.key); }); }
+
     function withWorld(callback) {
         if (window.S3DWorld) { callback(); return; }
         if (cardRun.mapWaiting) { return; }
@@ -545,7 +577,10 @@
 
     // Plan fixe en dixièmes de degré (x = (longitude + 180) × 10, y = (90 − latitude) × 10), le départ et l'arrivée
     // pris par le plus court chemin : au-delà de l'antiméridien, l'arrivée est décalée d'un tour de carte.
-    function mapGeometry(photo, aspect) {
+    function mapGeometry(photo, aspect, top, bottom) {
+        // top / bottom : parts de la hauteur recouvertes par les barres de commandes ; le trajet est cadré dans la bande visible.
+        var band = Math.max(0.3, 1 - top - bottom);
+        aspect = aspect / band;
         var a = { x: (photo.from.lon + 180) * 10, y: (90 - photo.from.lat) * 10 };
         var b = { x: (photo.to.lon + 180) * 10, y: (90 - photo.to.lat) * 10 };
         if (b.x - a.x > 1800) { b.x -= 3600; } else if (a.x - b.x > 1800) { b.x += 3600; }
@@ -563,31 +598,49 @@
         var maxX = Math.max(a.x, b.x, ctrl.x);
         var minY = Math.min(a.y, b.y, ctrl.y);
         var maxY = Math.max(a.y, b.y, ctrl.y);
-        var w = Math.max((maxX - minX) * 1.7, 300);
-        var h = Math.max((maxY - minY) * 1.7, 150);
+        var w = Math.max((maxX - minX) * 1.7, 8); // 0,8° au moins : un trajet de quelques dizaines de kilomètres reste lisible
+        var h = Math.max((maxY - minY) * 1.7, 4);
         if (w / h < aspect) { w = h * aspect; } else { h = w / aspect; }
         if (w > 3600) { w = 3600; h = w / aspect; }
         var cx = (minX + maxX) / 2;
         var cy = (minY + maxY) / 2;
         var x0 = cx - w / 2;
-        var y0 = Math.max(0, Math.min(1800 - h, cy - h / 2));
+        var fullH = h / band;
+        var y0 = Math.max(0, Math.min(1800 - fullH, cy - h / 2 - top * fullH));
+        h = fullH;
         var points = [];
         for (var i = 0; i <= 120; i++) {
             var u = i / 120;
             var m = 1 - u;
             points.push([m * m * a.x + 2 * m * u * ctrl.x + u * u * b.x, m * m * a.y + 2 * m * u * ctrl.y + u * u * b.y]);
         }
-        return { a: a, b: b, view: { x: x0, y: y0, w: w, h: h }, points: points };
+        return { a: a, b: b, view: { x: x0, y: y0, w: w, h: h }, band: band, points: points };
     }
 
-    function placePage(photo, width, height) {
+    function placePage(photo, width, height, top, bottom) {
         var page = document.createElement('div');
         page.className = 'card__page card__page--map';
-        var g = mapGeometry(photo, width / height);
-        var unit = g.view.h / 100; // 1 % de la hauteur visible
+        var g = mapGeometry(photo, width / height, top / height, bottom / height);
+        var unit = g.view.h * g.band / 100; // 1 % de la hauteur de la bande visible
         var svg = svgEl('svg', { viewBox: [g.view.x, g.view.y, g.view.w, g.view.h].join(' '), preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true', focusable: 'false', 'class': 'card__map' });
         svgEl('rect', { x: g.view.x - 4000, y: -2000, width: g.view.w + 8000, height: 6000, 'class': 'card__sea' }, svg);
-        if (window.S3DWorld) {
+        var tiles = tilesFor(g.view);
+        var detailed = tiles.length > 0 && tilesComplete(tiles);
+        if (tiles.length && !detailed) {
+            loadTiles(tiles, function () {
+                var cur = state.current;
+                if (cur && cur.photo === photo && tilesComplete(tiles)) { layoutCard(); }
+            });
+        }
+        if (detailed) {
+            var kk = 0.01; // les tuiles sont en millièmes de degré, la vue en dixièmes
+            tiles.forEach(function (tile) {
+                var T = window.S3DTiles[tile.key];
+                var tr = 'translate(' + tile.dx + ' 0) scale(' + kk + ')';
+                svgEl('path', { d: T.land, 'class': 'card__land card__land--detail', transform: tr }, svg);
+                if (T.borders) { svgEl('path', { d: T.borders, 'class': 'card__borders', transform: tr, 'stroke-width': (unit * 0.07 / kk).toFixed(0) }, svg); }
+            });
+        } else if (window.S3DWorld) {
             var W = window.S3DWorld;
             [-3600, 0, 3600].forEach(function (dx) {
                 if (g.view.x + g.view.w < dx || g.view.x > dx + 3600) { return; }
@@ -599,9 +652,9 @@
         var trail = svgEl('path', { d: '', 'class': 'card__trail', 'stroke-width': (unit * 0.7).toFixed(2), 'stroke-linecap': 'round', 'stroke-dasharray': '0 ' + (unit * 1.9).toFixed(2) }, svg);
         var r = unit * 1.1;
         svgEl('circle', { cx: g.a.x, cy: g.a.y, r: r, 'class': 'card__from', 'stroke-width': (unit * 0.45).toFixed(2) }, svg);
-        var to = svgEl('circle', { cx: g.b.x, cy: g.b.y, r: r, 'class': 'card__to' }, svg);
+        var to = svgEl('circle', { cx: g.b.x, cy: g.b.y, r: r, 'class': 'card__to', 'stroke-width': (unit * 0.3).toFixed(2) }, svg);
         to.setAttribute('display', 'none');
-        var head = svgEl('circle', { cx: g.a.x, cy: g.a.y, r: r * 0.8, 'class': 'card__head' }, svg);
+        var head = svgEl('circle', { cx: g.a.x, cy: g.a.y, r: r * 0.8, 'class': 'card__head', 'stroke-width': (unit * 0.3).toFixed(2) }, svg);
         var fs = (unit * 3.4).toFixed(2);
         var la = svgEl('text', { x: g.a.x, y: g.a.y - r * 2, 'text-anchor': 'middle', 'font-size': fs, 'stroke-width': (unit * 0.9).toFixed(2), 'class': 'card__label' }, svg);
         la.textContent = photo.from.name;
@@ -637,7 +690,26 @@
         else if (mode === 'tab') { panes = [{ x: 0, y: 0, w: vw, h: vh / 2, sx: 1, sy: 0.5 }, { x: 0, y: vh / 2, w: vw, h: vh / 2, sx: 1, sy: 0.5 }]; }
         else if (mode === 'parallel') { panes = [{ x: 0, y: 0, w: vw / 2, h: vh, sx: 0.5, sy: 0.5 }, { x: vw / 2, y: 0, w: vw / 2, h: vh, sx: 0.5, sy: 0.5 }]; }
         else { panes = [{ x: 0, y: 0, w: vw, h: vh, sx: 1, sy: 1 }]; }
+        // Unité de mise en page (référence : 16:9). En portrait, la largeur seule donnerait des textes minuscules : on part de la
+        // moyenne géométrique des deux côtés, un peu réduite pour que les titres ne se coupent pas en trop de lignes.
         var unit = Math.min(vw / 28, vh / 15.75);
+        if (vh > vw) { unit = Math.max(unit, 0.75 * Math.sqrt(vw * vh) / 21); }
+        // La barre de commandes du bas recouvre la scène : la légende se pose au-dessus d'elle.
+        var barEl = document.getElementById('viewer-bottom');
+        var stageBox = el.stage.getBoundingClientRect();
+        var safeBottom = 0;
+        var topEl = document.getElementById('viewer-top');
+        var safeTop = 0;
+        if (topEl && !topEl.hidden) { safeTop = Math.max(0, Math.round(topEl.getBoundingClientRect().bottom - stageBox.top)); }
+        if (barEl && !barEl.hidden) { safeBottom = Math.max(0, Math.round(stageBox.bottom - barEl.getBoundingClientRect().top)); }
+        // Légende : taille bornée par la bande visible (petit écran en paysage), et place réservée sous le trajet.
+        var capFont = 0;
+        var capReserve = 0;
+        if (photo.kind === 'place' && photo.caption) {
+            capFont = Math.max(11, Math.min(unit * 1.15, (vh - safeTop - safeBottom) * 0.13));
+            var lines = Math.max(1, Math.ceil(photo.caption.length * capFont * 0.52 / (vw * 0.84)));
+            capReserve = Math.round(capFont * (1.3 * lines + 1.4));
+        }
         panes.forEach(function (spec) {
             var pane = document.createElement('div');
             pane.className = 'card__pane';
@@ -645,10 +717,12 @@
             pane.style.top = spec.y + 'px';
             pane.style.width = spec.w + 'px';
             pane.style.height = spec.h + 'px';
-            var page = photo.kind === 'place' ? placePage(photo, vw, vh) : messagePage(photo);
+            var page = photo.kind === 'place' ? placePage(photo, vw, vh, safeTop, safeBottom + capReserve) : messagePage(photo);
             page.style.width = vw + 'px';
             page.style.height = vh + 'px';
             page.style.setProperty('--u', unit.toFixed(2) + 'px');
+            page.style.setProperty('--safe-bottom', safeBottom + 'px');
+            if (capFont) { page.style.setProperty('--cap-font', capFont.toFixed(1) + 'px'); }
             // en vision parallèle, la page réduite est centrée dans sa moitié ; sinon elle remplit la sienne
             var offsetY = spec.sy === 0.5 && spec.sx === 0.5 ? (spec.h - vh * 0.5) / 2 : 0;
             page.style.transform = 'translate(0px, ' + offsetY + 'px) scale(' + spec.sx + ', ' + spec.sy + ')';

@@ -650,6 +650,9 @@ same(200, $r->status, 'asset viewer.js');
 check(str_starts_with($r->headers['Content-Type'], 'application/javascript'), 'asset : type MIME');
 same(404, App::respond(['asset' => '../src/App.php'], $server, $root, $opts)->status, 'asset hors liste : 404');
 same(404, App::respond(['asset' => 'stereo-layout.js/../../composer.json'], $server, $root, $opts)->status, 'asset : traversée refusée');
+same(200, App::respond(['asset' => 'world/9-2.js'], $server, $root, $opts)->status, 'tuile de carte : servie');
+same(404, App::respond(['asset' => 'world/9-2.js/../../src/App.php'], $server, $root, $opts)->status, 'tuile de carte : traversée refusée');
+same(404, App::respond(['asset' => 'world/99-9.js'], $server, $root, $opts)->status, 'tuile de carte absente : 404');
 
 $r = App::respond(['thumb' => '2026/11/30/11_41_52.3D.HSBS.jpg', 'v' => '1'], $server, $root, $opts);
 same(200, $r->status, 'vignette 200');

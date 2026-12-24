@@ -178,6 +178,9 @@ final class App
     private static function asset(string $name, array $server): Response
     {
         $type = self::ASSETS[$name] ?? null;
+        if ($type === null && preg_match('#^world/\d{1,2}-\d\.js$#', $name) === 1) {
+            $type = 'application/javascript; charset=utf-8'; // tuiles de détail de la carte
+        }
         $file = dirname(__DIR__) . '/assets/' . $name;
         if ($type === null || !is_file($file)) {
             return self::text(404, 'Ressource introuvable.');

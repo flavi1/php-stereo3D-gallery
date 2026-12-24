@@ -400,10 +400,11 @@ body.has-selbar .totop { bottom: 5.5rem; }
 .card__map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .card__sea { fill: #1d3a52; }
 .card__land { fill: #1f5a34; stroke: #153d24; stroke-linejoin: round; }
+.card__land--detail { stroke: none; }
 .card__borders { fill: none; stroke: #3f8052; }
 .card__trail { fill: none; stroke: #ffcf4d; }
 .card__from { fill: #1d3a52; stroke: #ffcf4d; }
-.card__to, .card__head { fill: #ffcf4d; stroke: #1d3a52; stroke-width: 2px; }
+.card__to, .card__head { fill: #ffcf4d; stroke: #1d3a52; }
 .card__label { fill: #fff; stroke: #0d1b27; paint-order: stroke; stroke-linejoin: round; font-weight: 700; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 
-.card__caption { position: absolute; left: 50%; bottom: calc(var(--u) * 0.7); transform: translateX(-50%); margin: 0; max-width: 88%; padding: calc(var(--u) * 0.3) calc(var(--u) * 0.9); border-radius: calc(var(--u) * 0.4); background: rgba(13, 27, 39, 0.78); color: #fff; font-size: calc(var(--u) * 1.15); line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.card__caption { position: absolute; left: 0; right: 0; width: fit-content; box-sizing: border-box; bottom: calc(var(--safe-bottom, 0px) + var(--u) * 0.7); margin: 0 auto; max-width: 88%; padding: calc(var(--u) * 0.3) calc(var(--u) * 0.9); border-radius: calc(var(--u) * 0.4); background: rgba(13, 27, 39, 0.78); color: #fff; font-size: var(--cap-font, calc(var(--u) * 1.15)); line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
