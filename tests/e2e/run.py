@@ -1460,11 +1460,17 @@ def run_video_checks(browser, c: Checker, args, base: str) -> None:
     page.wait_for_function("() => !document.querySelectorAll('#viewer-svg video')[2].paused")
     page.wait_for_function("() => document.querySelectorAll('#viewer-svg video')[2].currentTime > 0.2")
     c.check(videos()[2]["t"] > 0.2, "anaglyphe : la vidéo avance")
-    shot = page.screenshot()
     from io import BytesIO
-    img = Image.open(BytesIO(shot)).convert("RGB")
-    px = [img.getpixel((x, y)) for x in range(200, 1100, 150) for y in range(120, 620, 100)]
-    c.check(any(r > 60 for r, g, b in px) and any(g > 60 and b > 60 for r, g, b in px), "anaglyphe : des pixels rouges et cyan sont affichés")
+    seen = False
+    for _ in range(10):  # la capture peut tomber entre deux images ou après la fin du clip de 2 s : on réessaie, en relançant la vidéo
+        img = Image.open(BytesIO(page.screenshot())).convert("RGB")
+        px = [img.getpixel((x, y)) for x in range(200, 1100, 150) for y in range(120, 620, 100)]
+        seen = any(r > 60 for r, g, b in px) and any(g > 60 and b > 60 for r, g, b in px)
+        if seen:
+            break
+        page.evaluate("() => { const v = document.querySelectorAll('#viewer-svg video')[2]; if (v.ended || v.paused) { v.currentTime = 0; v.play().catch(() => {}); } }")
+        page.wait_for_timeout(300)
+    c.check(seen, "anaglyphe : des pixels rouges et cyan sont affichés")
     page.evaluate("() => { const s = document.getElementById('settings-mode'); s.value = 'tab'; s.dispatchEvent(new Event('change')); }")
     page.wait_for_function("() => document.querySelectorAll('#viewer-svg video')[1].getAttribute('src')")
     page.wait_for_function("() => Math.abs(document.querySelectorAll('#viewer-svg video')[0].currentTime - document.querySelectorAll('#viewer-svg video')[1].currentTime) < 0.4")
